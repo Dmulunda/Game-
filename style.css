@@ -20,29 +20,47 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   font-family: 'Nunito', sans-serif;
   background: var(--background);
-  background-image: 
+  background-image:
     radial-gradient(circle at 10% 20%, rgba(255, 107, 107, 0.2) 0%, transparent 20%),
     radial-gradient(circle at 90% 80%, rgba(78, 205, 196, 0.3) 0%, transparent 20%),
     radial-gradient(circle at 50% 50%, rgba(255, 230, 109, 0.2) 0%, transparent 30%);
   background-attachment: fixed;
   color: var(--text-dark);
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   justify-content: center;
   align-items: center;
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #app {
   width: 100%;
   max-width: 800px;
   min-height: 80vh;
+  min-height: 80dvh;
   padding: 2rem;
+  padding: calc(2rem + env(safe-area-inset-top)) calc(2rem + env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) calc(2rem + env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
+}
+
+button, .btn, .choice-card, .answer-btn, .syllable-chip, .speak-btn, .player-info, .clickable-word {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input, select, textarea, button {
+  max-width: 100%;
 }
 
 /* Animations */
@@ -411,4 +429,92 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ===== Tablet ===== */
+@media (max-width: 900px) {
+  #app {
+    padding: calc(1.5rem + env(safe-area-inset-top)) calc(1.25rem + env(safe-area-inset-right)) calc(1.5rem + env(safe-area-inset-bottom)) calc(1.25rem + env(safe-area-inset-left));
+  }
+
+  h1 { font-size: 2.4rem; }
+  h2 { font-size: 1.8rem; }
+  p { font-size: 1.2rem; }
+
+  .glass-card { padding: 1.75rem; }
+
+  .question-text { font-size: 2rem; }
+  .visual-items { font-size: 3.5rem; }
+
+  .choice-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.25rem; }
+  .choice-icon { font-size: 3rem; }
+  .choice-title { font-size: 1.4rem; }
+
+  .answers-grid { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 1rem; }
+  .answer-btn { font-size: 1.6rem; padding: 1.1rem; }
+
+  .btn { font-size: 1.2rem; padding: 0.85rem 1.75rem; }
+
+  .syllable-chip { font-size: 2.2rem; padding: 0.4rem 0.9rem; }
+
+  .story-text { font-size: 1.3rem; padding: 1.5rem; }
+
+  .dict-word { font-size: 2rem; }
+  .dict-def { font-size: 1.2rem; }
+}
+
+/* ===== Phone ===== */
+@media (max-width: 480px) {
+  body { align-items: flex-start; }
+
+  #app {
+    padding: calc(1rem + env(safe-area-inset-top)) calc(0.85rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) calc(0.85rem + env(safe-area-inset-left));
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  h1 { font-size: 1.8rem; margin-bottom: 0.75rem; }
+  h2 { font-size: 1.4rem; margin-bottom: 1rem; }
+  p { font-size: 1.05rem; }
+
+  .slide { gap: 1.25rem; }
+
+  .glass-card { padding: 1.25rem; border-radius: 18px; }
+
+  .top-bar { margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem; }
+  .player-info { font-size: 1rem; padding: 0.4rem 1rem; }
+  .score-display { font-size: 1.1rem; }
+
+  .question-text { font-size: 1.5rem; }
+  .visual-items { font-size: 2.5rem; min-height: 80px; }
+
+  .choice-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; }
+  .choice-card { padding: 1.25rem; border-radius: 18px; }
+  .choice-icon { font-size: 2.4rem; }
+  .choice-title { font-size: 1.15rem; }
+
+  .answers-grid { grid-template-columns: repeat(2, 1fr); gap: 0.75rem; }
+  .answer-btn { font-size: 1.3rem; padding: 0.9rem; min-height: 56px; }
+
+  .btn { font-size: 1.05rem; padding: 0.75rem 1.5rem; letter-spacing: 0.5px; }
+
+  .input-field { font-size: 1.1rem; padding: 0.85rem 1.1rem; }
+
+  .syllable-chip { font-size: 1.7rem; padding: 0.35rem 0.7rem; }
+
+  .story-text { font-size: 1.1rem; padding: 1.1rem; line-height: 1.6; }
+
+  .speak-btn { width: 42px; height: 42px; font-size: 1.2rem; }
+
+  .dict-content { padding: 1.5rem; }
+  .dict-word { font-size: 1.6rem; }
+  .dict-def { font-size: 1.05rem; min-height: 60px; }
+}
+
+/* Landscape phones: tighten vertical spacing */
+@media (max-height: 480px) and (orientation: landscape) {
+  #app { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  .slide { gap: 0.75rem; }
+  h1 { font-size: 1.5rem; margin-bottom: 0.4rem; }
+  .visual-items { min-height: 60px; }
 }

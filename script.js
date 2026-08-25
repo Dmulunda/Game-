@@ -374,7 +374,7 @@ function renderWelcome() {
     <div class="glass-card slide">
       <h1>Bienvenue sur Éducajeux ! 🚀</h1>
       <p>Apprendre en s'amusant</p>
-      <div style="margin-top: 2rem; display: flex; flex-direction: column; align-items: center; gap: 1rem;">
+      <div style="margin-top: 2rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%;">
         <input type="text" id="nameInput" class="input-field" placeholder="Ton prénom" value="${state.playerName}">
         <button class="btn btn-primary" onclick="handleNameSubmit()">Jouer !</button>
       </div>
