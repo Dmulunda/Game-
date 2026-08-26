@@ -2643,21 +2643,37 @@ function renderRelax() {
 }
 
 function switchRelaxMode(mode) {
+  stopBubbles();
   state.relaxMode = mode;
   renderScreen('relax');
 }
 
 // --- Building blocks ---
+// Stacking uses a fine-grained column heightmap (in UNITs) so pieces of
+// different footprints (a wide rectangle spans more columns than a square)
+// can rest level on top of whatever is tallest beneath their footprint,
+// like real building blocks rather than a single-width grid.
+const BLOCK_UNIT = 20;
 const BLOCK_COLORS = ['#FF6B6B', '#FFA94D', '#FFD43B', '#69DB7C', '#4ECDC4', '#4DABF7', '#9775FA', '#F783AC', '#8D6E63'];
-const BLOCK_SIZE = 44;
+const BLOCK_SHAPES = [
+  { id: 'square', wUnits: 2, hUnits: 2 },
+  { id: 'wide', wUnits: 4, hUnits: 2 },
+  { id: 'triangle', wUnits: 2, hUnits: 2 },
+  { id: 'circle', wUnits: 2, hUnits: 2 },
+  { id: 'arch', wUnits: 2, hUnits: 2 }
+];
 let selectedBlockColor = BLOCK_COLORS[0];
-let blockColumnHeights = [];
-let blockColumnCount = 0;
+let selectedBlockShapeId = BLOCK_SHAPES[0].id;
+let blockHeightMap = [];
+let blockGridColumns = 0;
 
 function renderRelaxBlocks() {
   return `
     <div style="text-align:center;">
-      <p style="font-size:1.1rem; margin-bottom:1rem;">Choisis une couleur, puis clique dans la zone pour empiler des blocs. Reclique sur un bloc du dessus pour l'enlever !</p>
+      <p style="font-size:1.1rem; margin-bottom:1rem;">Choisis une forme et une couleur, puis clique dans la zone pour empiler des blocs. Reclique sur un bloc du dessus pour l'enlever !</p>
+      <div class="shape-palette">
+        ${BLOCK_SHAPES.map(s => `<button class="shape-swatch ${s.id === selectedBlockShapeId ? 'active' : ''}" onclick="selectBlockShape('${s.id}', this)"><span class="shape-preview shape-${s.id}"></span></button>`).join('')}
+      </div>
       <div class="color-palette">
         ${BLOCK_COLORS.map(c => `<button class="color-swatch ${c === selectedBlockColor ? 'active' : ''}" style="background:${c};" onclick="selectBlockColor('${c}', this)"></button>`).join('')}
       </div>
@@ -2673,56 +2689,79 @@ function selectBlockColor(color, btn) {
   if (btn) btn.classList.add('active');
 }
 
+function selectBlockShape(shapeId, btn) {
+  selectedBlockShapeId = shapeId;
+  document.querySelectorAll('.shape-swatch').forEach(el => el.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
 function initBlocksCanvas() {
   const canvas = document.getElementById('blocksCanvas');
   if (!canvas) return;
   const width = canvas.clientWidth || 300;
-  blockColumnCount = Math.max(1, Math.floor(width / BLOCK_SIZE));
-  blockColumnHeights = new Array(blockColumnCount).fill(0);
+  blockGridColumns = Math.max(1, Math.floor(width / BLOCK_UNIT));
+  blockHeightMap = new Array(blockGridColumns).fill(0);
   canvas.innerHTML = '';
 }
 
 function handleBlocksCanvasClick(evt) {
   const canvas = document.getElementById('blocksCanvas');
   if (!canvas) return;
+  const shape = BLOCK_SHAPES.find(s => s.id === selectedBlockShapeId) || BLOCK_SHAPES[0];
   const rect = canvas.getBoundingClientRect();
   const x = evt.clientX - rect.left;
-  let col = Math.floor(x / BLOCK_SIZE);
-  col = Math.max(0, Math.min(blockColumnCount - 1, col));
-  placeBlock(col);
+  let startCol = Math.round(x / BLOCK_UNIT - shape.wUnits / 2);
+  startCol = Math.max(0, Math.min(blockGridColumns - shape.wUnits, startCol));
+  placeBlock(shape, startCol);
 }
 
-function placeBlock(col) {
+function placeBlock(shape, startCol) {
   const canvas = document.getElementById('blocksCanvas');
   if (!canvas) return;
-  const maxRows = Math.max(1, Math.floor(canvas.clientHeight / BLOCK_SIZE));
-  const row = blockColumnHeights[col] || 0;
-  if (row >= maxRows) return;
-  blockColumnHeights[col] = row + 1;
+  const maxRowUnits = Math.max(shape.hUnits, Math.floor(canvas.clientHeight / BLOCK_UNIT));
+
+  let landingRow = 0;
+  for (let c = startCol; c < startCol + shape.wUnits; c++) {
+    landingRow = Math.max(landingRow, blockHeightMap[c] || 0);
+  }
+  if (landingRow + shape.hUnits > maxRowUnits) return; // that spot is full, ignore politely
+
+  for (let c = startCol; c < startCol + shape.wUnits; c++) {
+    blockHeightMap[c] = landingRow + shape.hUnits;
+  }
 
   const block = document.createElement('div');
-  block.className = 'block-item';
-  block.style.left = (col * BLOCK_SIZE) + 'px';
-  block.style.bottom = (row * BLOCK_SIZE) + 'px';
-  block.style.width = (BLOCK_SIZE - 4) + 'px';
-  block.style.height = (BLOCK_SIZE - 4) + 'px';
+  block.className = 'block-item shape-' + shape.id;
+  block.style.left = (startCol * BLOCK_UNIT) + 'px';
+  block.style.bottom = (landingRow * BLOCK_UNIT) + 'px';
+  block.style.width = (shape.wUnits * BLOCK_UNIT - 4) + 'px';
+  block.style.height = (shape.hUnits * BLOCK_UNIT - 4) + 'px';
   block.style.background = selectedBlockColor;
   block.style.setProperty('--wiggle', (Math.random() * 6 - 3) + 'deg');
-  block.dataset.col = col;
-  block.dataset.row = row;
+  block.dataset.startCol = startCol;
+  block.dataset.span = shape.wUnits;
+  block.dataset.row = landingRow;
+  block.dataset.hUnits = shape.hUnits;
   block.onclick = function(e) {
     e.stopPropagation();
     removeBlock(block);
   };
   canvas.appendChild(block);
-  playPopSound(300 + row * 20, 0.15);
+  playPopSound(300 + landingRow * 8, 0.15);
 }
 
 function removeBlock(block) {
-  const col = parseInt(block.dataset.col, 10);
+  const startCol = parseInt(block.dataset.startCol, 10);
+  const span = parseInt(block.dataset.span, 10);
   const row = parseInt(block.dataset.row, 10);
-  if (row !== blockColumnHeights[col] - 1) return; // only the topmost block can be removed
-  blockColumnHeights[col] = row;
+  const hUnits = parseInt(block.dataset.hUnits, 10);
+  // Only removable if nothing rests on top of it anywhere in its footprint.
+  for (let c = startCol; c < startCol + span; c++) {
+    if (blockHeightMap[c] !== row + hUnits) return;
+  }
+  for (let c = startCol; c < startCol + span; c++) {
+    blockHeightMap[c] = row;
+  }
   block.classList.add('block-pop-out');
   playPopSound(220, 0.12);
   setTimeout(() => block.remove(), 150);
@@ -2731,56 +2770,138 @@ function removeBlock(block) {
 function clearBlocks() {
   const canvas = document.getElementById('blocksCanvas');
   if (canvas) canvas.innerHTML = '';
-  blockColumnHeights = new Array(blockColumnCount).fill(0);
+  blockHeightMap = new Array(blockGridColumns).fill(0);
 }
 
-// --- Bubble pop ---
+// --- Bubble pop: bubbles fall from the top, tap to shoot them before they
+// reach the ground. No fail state — missing one just makes a soft splash,
+// this stays a no-pressure break, just with something to aim for.
 const BUBBLE_COLORS = ['#FFADAD', '#FFD6A5', '#FDFFB6', '#CAFFBF', '#9BF6FF', '#A0C4FF', '#BDB2FF', '#FFC6FF'];
 let bubbleSpawnTimers = [];
+let fallingBubbles = [];
+let bubbleRAF = null;
+let bubbleLastTick = null;
+let bubblesPopped = 0;
+let bubblesMissed = 0;
 
 function renderRelaxBubbles() {
   return `
     <div style="text-align:center;">
-      <p style="font-size:1.1rem; margin-bottom:1rem;">Fais éclater les bulles pour te détendre, il y en aura toujours de nouvelles !</p>
-      <div id="bubblesCanvas" class="bubbles-canvas"></div>
+      <p style="font-size:1.1rem; margin-bottom:1rem;">Vise les bulles qui tombent et fais-les éclater avant qu'elles touchent le sol !</p>
+      <div class="bubble-stats">🎯 Attrapées : <span id="bubblesPoppedCount">0</span> &nbsp; 💧 Tombées : <span id="bubblesMissedCount">0</span></div>
+      <div id="bubblesCanvas" class="bubbles-canvas">
+        <div class="bubbles-ground"></div>
+        <div class="bubble-shooter">🪄</div>
+      </div>
     </div>
   `;
+}
+
+function updateBubbleStats() {
+  const p = document.getElementById('bubblesPoppedCount');
+  const m = document.getElementById('bubblesMissedCount');
+  if (p) p.innerText = bubblesPopped;
+  if (m) m.innerText = bubblesMissed;
+}
+
+function stopBubbles() {
+  if (bubbleRAF) { cancelAnimationFrame(bubbleRAF); bubbleRAF = null; }
+  bubbleSpawnTimers.forEach(t => clearTimeout(t));
+  bubbleSpawnTimers = [];
+  bubbleLastTick = null;
+  fallingBubbles = [];
 }
 
 function initBubbles() {
   const canvas = document.getElementById('bubblesCanvas');
   if (!canvas) return;
-  canvas.innerHTML = '';
-  bubbleSpawnTimers.forEach(t => clearTimeout(t));
-  bubbleSpawnTimers = [];
-  const count = 18;
+  stopBubbles();
+  bubblesPopped = 0;
+  bubblesMissed = 0;
+  updateBubbleStats();
+  const count = 8;
   for (let i = 0; i < count; i++) {
-    const t = setTimeout(() => spawnBubble(canvas), i * 80);
+    const t = setTimeout(() => spawnFallingBubble(canvas), i * 700);
     bubbleSpawnTimers.push(t);
   }
+  bubbleRAF = requestAnimationFrame(bubbleTick);
 }
 
-function spawnBubble(canvas) {
+function spawnFallingBubble(canvas) {
   if (!canvas || !document.body.contains(canvas)) return;
-  const size = 36 + Math.random() * 50;
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble-item';
-  bubble.style.width = size + 'px';
-  bubble.style.height = size + 'px';
-  bubble.style.left = (Math.random() * Math.max(0, 100 - (size / canvas.clientWidth * 100))) + '%';
-  bubble.style.top = (Math.random() * Math.max(0, 100 - (size / canvas.clientHeight * 100))) + '%';
-  bubble.style.background = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
-  bubble.style.animationDelay = (Math.random() * 2) + 's';
-  bubble.onclick = function() { popBubble(bubble, canvas); };
-  canvas.appendChild(bubble);
+  const size = 32 + Math.random() * 34;
+  const x = Math.random() * Math.max(0, canvas.clientWidth - size);
+  const el = document.createElement('div');
+  el.className = 'bubble-item';
+  el.style.width = size + 'px';
+  el.style.height = size + 'px';
+  el.style.left = x + 'px';
+  el.style.top = -size + 'px';
+  el.style.background = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+  const bubbleObj = { el, x, y: -size, size, speed: 22 + Math.random() * 30, popped: false };
+  el.onclick = function() { shootBubble(bubbleObj, canvas); };
+  canvas.insertBefore(el, canvas.firstChild);
+  fallingBubbles.push(bubbleObj);
 }
 
-function popBubble(bubble, canvas) {
-  if (bubble.classList.contains('popping')) return;
-  bubble.classList.add('popping');
-  playPopSound(500 + Math.random() * 300, 0.18);
-  setTimeout(() => bubble.remove(), 200);
-  const delay = 500 + Math.random() * 1200;
-  const t = setTimeout(() => spawnBubble(canvas), delay);
+function bubbleTick(ts) {
+  const canvas = document.getElementById('bubblesCanvas');
+  if (!canvas) { bubbleRAF = null; bubbleLastTick = null; return; } // left the bubbles screen
+  if (!bubbleLastTick) bubbleLastTick = ts;
+  const dt = Math.min((ts - bubbleLastTick) / 1000, 0.1);
+  bubbleLastTick = ts;
+
+  const groundY = canvas.clientHeight - 14; // 14px ground strip
+  fallingBubbles.forEach(b => {
+    if (b.popped) return;
+    b.y += b.speed * dt;
+    b.el.style.top = b.y + 'px';
+    if (b.y + b.size >= groundY) landBubble(b, canvas);
+  });
+  fallingBubbles = fallingBubbles.filter(b => !b.popped);
+  bubbleRAF = requestAnimationFrame(bubbleTick);
+}
+
+function respawnSoon(canvas) {
+  const delay = 300 + Math.random() * 900;
+  const t = setTimeout(() => spawnFallingBubble(canvas), delay);
   bubbleSpawnTimers.push(t);
+}
+
+function shootBubble(b, canvas) {
+  if (b.popped) return;
+  b.popped = true;
+  bubblesPopped++;
+  updateBubbleStats();
+  playPopSound(550 + Math.random() * 300, 0.18);
+  spawnProjectile(canvas, b.x + b.size / 2, b.y + b.size / 2);
+  b.el.classList.add('popping');
+  setTimeout(() => b.el.remove(), 200);
+  respawnSoon(canvas);
+}
+
+function landBubble(b, canvas) {
+  if (b.popped) return;
+  b.popped = true;
+  bubblesMissed++;
+  updateBubbleStats();
+  b.el.classList.add('splash');
+  setTimeout(() => b.el.remove(), 250);
+  respawnSoon(canvas);
+}
+
+function spawnProjectile(canvas, targetX, targetY) {
+  const shooter = canvas.querySelector('.bubble-shooter');
+  const startX = shooter ? shooter.offsetLeft + shooter.offsetWidth / 2 : canvas.clientWidth / 2;
+  const startY = canvas.clientHeight - 10;
+  const p = document.createElement('div');
+  p.className = 'projectile';
+  p.style.left = startX + 'px';
+  p.style.top = startY + 'px';
+  canvas.appendChild(p);
+  requestAnimationFrame(() => {
+    p.style.transform = `translate(${targetX - startX}px, ${targetY - startY}px)`;
+    p.style.opacity = '0';
+  });
+  setTimeout(() => p.remove(), 220);
 }
