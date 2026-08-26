@@ -9,7 +9,9 @@ const state = {
   currentScreen: 'welcome',
   apiKey: localStorage.getItem('educajeux_api_key') || '',
   voiceURI: localStorage.getItem('educajeux_voice_uri') || '',
-  shuffledDecks: {}
+  shuffledDecks: {},
+  previousScreen: null,
+  relaxMode: 'blocks'
 };
 
 function getNextIndex(gameKey, maxItems) {
@@ -290,6 +292,7 @@ function renderHeader(screenName) {
   if (screenName === 'game') {
     backTarget = (state.subject === 'math' || state.subject === 'french') ? 'subSubjectSelect' : 'subjectSelect';
   }
+  if (screenName === 'relax') backTarget = state.previousScreen || 'subjectSelect';
 
   let backBtnHtml = '';
   if (backTarget) {
@@ -312,12 +315,22 @@ function renderHeader(screenName) {
     </button>
   `;
 
+  let relaxBtnHtml = '';
+  if (screenName !== 'relax') {
+    relaxBtnHtml = `
+      <button class="btn" style="padding: 0.5rem; font-size: 1.5rem; margin-right: 1rem; background: var(--card-bg); border: 2px solid var(--secondary); box-shadow: inset 0 0 0 2px rgba(255,255,255,0.5); border-radius: 50%; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="openRelax()" title="Zone de détente">
+        🧘
+      </button>
+    `;
+  }
+
   return `
     <div class="top-bar slide" style="flex-wrap: wrap; gap: 1rem;">
       <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
         ${backBtnHtml}
         ${settingsBtnHtml}
         ${voiceBtnHtml}
+        ${relaxBtnHtml}
         <div class="player-info" onclick="renderScreen('welcome')" title="Retourner au début">
           👤 ${state.playerName} ${state.age ? `(${state.age === '5' ? '5 ans' : '8-9 ans'})` : ''}
         </div>
@@ -331,12 +344,20 @@ function renderHeader(screenName) {
 
 // --- Screens ---
 
+function openRelax() {
+  if (state.currentScreen !== 'relax') state.previousScreen = state.currentScreen;
+  renderScreen('relax');
+}
+
 function renderScreen(screenName) {
   state.currentScreen = screenName;
   let content = '';
   switch (screenName) {
     case 'welcome':
       content = renderWelcome();
+      break;
+    case 'relax':
+      content = renderRelax();
       break;
     case 'ageSelect':
       content = renderAgeSelect();
@@ -367,6 +388,13 @@ function renderScreen(screenName) {
   }
   
   appDiv.innerHTML = renderHeader(screenName) + content;
+
+  if (screenName === 'relax') {
+    setTimeout(() => {
+      if (state.relaxMode === 'bubbles') initBubbles();
+      else initBlocksCanvas();
+    }, 0);
+  }
 }
 
 function renderWelcome() {
@@ -2572,4 +2600,187 @@ window.checkUniversSocial9 = function(btn, answer) {
     highlightAnswer(btn, false);
     handleWrongAnswer();
   }
+}
+
+// --- Relax Zone (Détente): free-play, no scoring, no pressure ---
+
+let relaxAudioCtx = null;
+function playPopSound(freq, duration) {
+  try {
+    if (!relaxAudioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      relaxAudioCtx = new AC();
+    }
+    const ctx = relaxAudioCtx;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch (e) { /* Web Audio unavailable — silently skip the sound */ }
+}
+
+function renderRelax() {
+  return `
+    <div class="slide">
+      <h2 style="display:flex; align-items:center; justify-content:center; gap:0.5rem;">🧘 Zone de détente</h2>
+      <p style="margin-top:-1rem;">Prends une pause et amuse-toi, sans pression !</p>
+      <div class="relax-tabs">
+        <button class="relax-tab ${state.relaxMode === 'blocks' ? 'active' : ''}" onclick="switchRelaxMode('blocks')">🧱 Blocs</button>
+        <button class="relax-tab ${state.relaxMode === 'bubbles' ? 'active' : ''}" onclick="switchRelaxMode('bubbles')">🫧 Bulles</button>
+      </div>
+      <div class="glass-card" style="width:100%; padding: 1.5rem;">
+        ${state.relaxMode === 'bubbles' ? renderRelaxBubbles() : renderRelaxBlocks()}
+      </div>
+    </div>
+  `;
+}
+
+function switchRelaxMode(mode) {
+  state.relaxMode = mode;
+  renderScreen('relax');
+}
+
+// --- Building blocks ---
+const BLOCK_COLORS = ['#FF6B6B', '#FFA94D', '#FFD43B', '#69DB7C', '#4ECDC4', '#4DABF7', '#9775FA', '#F783AC', '#8D6E63'];
+const BLOCK_SIZE = 44;
+let selectedBlockColor = BLOCK_COLORS[0];
+let blockColumnHeights = [];
+let blockColumnCount = 0;
+
+function renderRelaxBlocks() {
+  return `
+    <div style="text-align:center;">
+      <p style="font-size:1.1rem; margin-bottom:1rem;">Choisis une couleur, puis clique dans la zone pour empiler des blocs. Reclique sur un bloc du dessus pour l'enlever !</p>
+      <div class="color-palette">
+        ${BLOCK_COLORS.map(c => `<button class="color-swatch ${c === selectedBlockColor ? 'active' : ''}" style="background:${c};" onclick="selectBlockColor('${c}', this)"></button>`).join('')}
+      </div>
+      <div id="blocksCanvas" class="blocks-canvas" onclick="handleBlocksCanvasClick(event)"></div>
+      <button class="btn btn-secondary" style="margin-top:1.5rem;" onclick="clearBlocks()">🧹 Effacer tout</button>
+    </div>
+  `;
+}
+
+function selectBlockColor(color, btn) {
+  selectedBlockColor = color;
+  document.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
+function initBlocksCanvas() {
+  const canvas = document.getElementById('blocksCanvas');
+  if (!canvas) return;
+  const width = canvas.clientWidth || 300;
+  blockColumnCount = Math.max(1, Math.floor(width / BLOCK_SIZE));
+  blockColumnHeights = new Array(blockColumnCount).fill(0);
+  canvas.innerHTML = '';
+}
+
+function handleBlocksCanvasClick(evt) {
+  const canvas = document.getElementById('blocksCanvas');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = evt.clientX - rect.left;
+  let col = Math.floor(x / BLOCK_SIZE);
+  col = Math.max(0, Math.min(blockColumnCount - 1, col));
+  placeBlock(col);
+}
+
+function placeBlock(col) {
+  const canvas = document.getElementById('blocksCanvas');
+  if (!canvas) return;
+  const maxRows = Math.max(1, Math.floor(canvas.clientHeight / BLOCK_SIZE));
+  const row = blockColumnHeights[col] || 0;
+  if (row >= maxRows) return;
+  blockColumnHeights[col] = row + 1;
+
+  const block = document.createElement('div');
+  block.className = 'block-item';
+  block.style.left = (col * BLOCK_SIZE) + 'px';
+  block.style.bottom = (row * BLOCK_SIZE) + 'px';
+  block.style.width = (BLOCK_SIZE - 4) + 'px';
+  block.style.height = (BLOCK_SIZE - 4) + 'px';
+  block.style.background = selectedBlockColor;
+  block.style.setProperty('--wiggle', (Math.random() * 6 - 3) + 'deg');
+  block.dataset.col = col;
+  block.dataset.row = row;
+  block.onclick = function(e) {
+    e.stopPropagation();
+    removeBlock(block);
+  };
+  canvas.appendChild(block);
+  playPopSound(300 + row * 20, 0.15);
+}
+
+function removeBlock(block) {
+  const col = parseInt(block.dataset.col, 10);
+  const row = parseInt(block.dataset.row, 10);
+  if (row !== blockColumnHeights[col] - 1) return; // only the topmost block can be removed
+  blockColumnHeights[col] = row;
+  block.classList.add('block-pop-out');
+  playPopSound(220, 0.12);
+  setTimeout(() => block.remove(), 150);
+}
+
+function clearBlocks() {
+  const canvas = document.getElementById('blocksCanvas');
+  if (canvas) canvas.innerHTML = '';
+  blockColumnHeights = new Array(blockColumnCount).fill(0);
+}
+
+// --- Bubble pop ---
+const BUBBLE_COLORS = ['#FFADAD', '#FFD6A5', '#FDFFB6', '#CAFFBF', '#9BF6FF', '#A0C4FF', '#BDB2FF', '#FFC6FF'];
+let bubbleSpawnTimers = [];
+
+function renderRelaxBubbles() {
+  return `
+    <div style="text-align:center;">
+      <p style="font-size:1.1rem; margin-bottom:1rem;">Fais éclater les bulles pour te détendre, il y en aura toujours de nouvelles !</p>
+      <div id="bubblesCanvas" class="bubbles-canvas"></div>
+    </div>
+  `;
+}
+
+function initBubbles() {
+  const canvas = document.getElementById('bubblesCanvas');
+  if (!canvas) return;
+  canvas.innerHTML = '';
+  bubbleSpawnTimers.forEach(t => clearTimeout(t));
+  bubbleSpawnTimers = [];
+  const count = 18;
+  for (let i = 0; i < count; i++) {
+    const t = setTimeout(() => spawnBubble(canvas), i * 80);
+    bubbleSpawnTimers.push(t);
+  }
+}
+
+function spawnBubble(canvas) {
+  if (!canvas || !document.body.contains(canvas)) return;
+  const size = 36 + Math.random() * 50;
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble-item';
+  bubble.style.width = size + 'px';
+  bubble.style.height = size + 'px';
+  bubble.style.left = (Math.random() * Math.max(0, 100 - (size / canvas.clientWidth * 100))) + '%';
+  bubble.style.top = (Math.random() * Math.max(0, 100 - (size / canvas.clientHeight * 100))) + '%';
+  bubble.style.background = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+  bubble.style.animationDelay = (Math.random() * 2) + 's';
+  bubble.onclick = function() { popBubble(bubble, canvas); };
+  canvas.appendChild(bubble);
+}
+
+function popBubble(bubble, canvas) {
+  if (bubble.classList.contains('popping')) return;
+  bubble.classList.add('popping');
+  playPopSound(500 + Math.random() * 300, 0.18);
+  setTimeout(() => bubble.remove(), 200);
+  const delay = 500 + Math.random() * 1200;
+  const t = setTimeout(() => spawnBubble(canvas), delay);
+  bubbleSpawnTimers.push(t);
 }
