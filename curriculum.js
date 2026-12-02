@@ -89,7 +89,7 @@ window.checkQuiz = function(btn, i) {
     handleCorrectAnswer();
     if (fb && q.explain) fb.innerHTML = q.explain;
     if (q.reward) setTimeout(() => speakText(q.reward, true, 0.85), 700);
-    setTimeout(() => renderScreen('game'), q.explain ? 4200 : (q.reward ? 3000 : 2200));
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, q.explain ? 4200 : (q.reward ? 3000 : 2200));
   } else {
     quizFirstTry = false;
     highlightAnswer(btn, false);

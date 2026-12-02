@@ -348,8 +348,9 @@ function renderHeader(screenName) {
   let relaxBtnHtml = '';
   if (screenName !== 'relax') {
     relaxBtnHtml = `
-      <button class="btn" style="padding: 0.5rem; font-size: 1.5rem; margin-right: 1rem; background: var(--card-bg); border: 2px solid var(--secondary); box-shadow: inset 0 0 0 2px rgba(255,255,255,0.5); border-radius: 50%; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="openRelax()" title="Zone de détente">
+      <button class="btn" style="padding: 0.5rem; font-size: 1.5rem; margin-right: 1rem; background: var(--card-bg); border: 2px solid var(--secondary); box-shadow: inset 0 0 0 2px rgba(255,255,255,0.5); border-radius: 50%; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative;" onclick="openRelax()" title="Zone de détente">
         🧘
+        <span id="relaxBadge" class="relax-badge ${typeof relaxUnlocked === 'function' && relaxUnlocked() ? 'open' : ''}">${typeof relaxBadgeText === 'function' ? relaxBadgeText() : ''}</span>
       </button>
     `;
   }
@@ -380,6 +381,9 @@ function openRelax() {
 }
 
 function renderScreen(screenName) {
+  // Leaving (or redrawing) the relax zone: stop its games; the break clock only runs on the relax screen
+  if (typeof stopRelaxGames === 'function') stopRelaxGames();
+  if (screenName !== 'relax' && typeof stopRelaxTimer === 'function') stopRelaxTimer();
   state.currentScreen = screenName;
   let content = '';
   switch (screenName) {
@@ -430,11 +434,8 @@ function renderScreen(screenName) {
   appDiv.innerHTML = renderHeader(screenName) + content;
   if (screenName === 'game' && state.profileId) updateCurrentProfile({ decks: state.shuffledDecks });
 
-  if (screenName === 'relax') {
-    setTimeout(() => {
-      if (state.relaxMode === 'bubbles') initBubbles();
-      else initBlocksCanvas();
-    }, 0);
+  if (screenName === 'relax' && typeof initRelaxScreen === 'function') {
+    setTimeout(initRelaxScreen, 0);
   }
 }
 
@@ -865,7 +866,7 @@ window.checkMath5 = function(btn, answer) {
       }
       updateCurrentProfile({ countStreak: streak, countMax: max });
     }
-    setTimeout(() => renderScreen('game'), 2200);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2200);
   } else {
     math5FirstTry = false;
     highlightAnswer(btn, false);
@@ -943,7 +944,7 @@ window.checkFrench5 = function(btn, answer) {
   if (answer === french5CorrectAnswer) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2000);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -1029,7 +1030,7 @@ window.checkMath9 = function(btn, answer) {
   if (answer === math9CorrectAnswer) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2000);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -1378,7 +1379,7 @@ window.checkDiscovery5 = function(btn, answer) {
   if (answer === discovery5CorrectAnswer) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2000);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -1846,7 +1847,7 @@ window.checkReading9 = function(btn, answer) {
   if (answer === reading9CorrectAnswer) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2500);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2500);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -1874,6 +1875,7 @@ function highlightAnswer(btn, isCorrect) {
 
 function handleCorrectAnswer() {
   state.stars += 1;
+  if (typeof relaxOnCorrectAnswer === 'function' && state.currentScreen !== 'relax') relaxOnCorrectAnswer();
   updateCurrentProfile({ stars: state.stars });
   speakText("Bravo !");
   playConfetti();
@@ -2153,7 +2155,7 @@ window.checkAIArea = function(btn, answer) {
   if (answer.toString() === window.currentAIAnswer.toString()) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2500);
+    setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2500);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswerAI();
@@ -2303,7 +2305,7 @@ function game5FrenchVocab() {
 window.checkVocab5 = function(btn, answer) {
   if (answer === vocab5CorrectAnswer) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer(); speakText("Essaie encore !");
@@ -2419,7 +2421,7 @@ function game5FrenchReading() {
 window.checkReading5 = function(btn, answer) {
   if (answer === reading5CorrectAnswer) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer(); speakText("Essaie encore !");
@@ -2670,9 +2672,9 @@ window.checkRead = function(btn, answer) {
     if (unlocked || finishedAll) {
       if (fb) fb.innerHTML += `<div style="margin-top:.5rem;">🎉 ${unlocked ? `Étape ${n + 1} débloquée !` : 'Toutes les étapes réussies !'}</div>`;
       setTimeout(() => playConfetti(), 900);
-      setTimeout(() => { state.readStep = null; renderScreen('game'); }, 5000);
+      setTimeout(() => { if (state.currentScreen === 'game') { state.readStep = null; renderScreen('game'); } }, 5000);
     } else {
-      setTimeout(() => renderScreen('game'), 3000);
+      setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 3000);
     }
   } else {
     readFirstTry = false;
@@ -2755,7 +2757,7 @@ function game5MathShapes() {
 window.checkShapes5 = function(btn, answer) {
   if (answer === shapes5CorrectAnswer) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer(); speakText("Essaie encore !");
@@ -2841,7 +2843,7 @@ function game9MathLogic() {
 window.checkLogic9 = function(btn, answer) {
   if (answer === logic9CorrectAnswer) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -2976,7 +2978,7 @@ function game9FrenchGrammar() { return buildFrenchSub9('grammar'); }
 window.checkFrenchSub9 = function(btn, answer, correct) {
   if (answer === correct) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
@@ -3106,313 +3108,11 @@ function game9UniversSocial() {
 window.checkUniversSocial9 = function(btn, answer) {
   if (answer === universSocial9CorrectAnswer) {
     highlightAnswer(btn, true);
-    handleCorrectAnswer(); setTimeout(() => renderScreen('game'), 2000);
+    handleCorrectAnswer(); setTimeout(() => { if (state.currentScreen === 'game') renderScreen('game'); }, 2000);
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer();
   }
 }
 
-// --- Relax Zone (Détente): free-play, no scoring, no pressure ---
-
-let relaxAudioCtx = null;
-function playPopSound(freq, duration) {
-  try {
-    if (!relaxAudioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      relaxAudioCtx = new AC();
-    }
-    const ctx = relaxAudioCtx;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration);
-  } catch (e) { /* Web Audio unavailable — silently skip the sound */ }
-}
-
-function renderRelax() {
-  return `
-    <div class="slide">
-      <h2 style="display:flex; align-items:center; justify-content:center; gap:0.5rem;">🧘 Zone de détente</h2>
-      <p style="margin-top:-1rem;">Prends une pause et amuse-toi, sans pression !</p>
-      <div class="relax-tabs">
-        <button class="relax-tab ${state.relaxMode === 'blocks' ? 'active' : ''}" onclick="switchRelaxMode('blocks')">🧱 Blocs</button>
-        <button class="relax-tab ${state.relaxMode === 'bubbles' ? 'active' : ''}" onclick="switchRelaxMode('bubbles')">🫧 Bulles</button>
-      </div>
-      <div class="glass-card" style="width:100%; padding: 1.5rem;">
-        ${state.relaxMode === 'bubbles' ? renderRelaxBubbles() : renderRelaxBlocks()}
-      </div>
-    </div>
-  `;
-}
-
-function switchRelaxMode(mode) {
-  stopBubbles();
-  state.relaxMode = mode;
-  renderScreen('relax');
-}
-
-// --- Building blocks ---
-// Stacking uses a fine-grained column heightmap (in UNITs) so pieces of
-// different footprints (a wide rectangle spans more columns than a square)
-// can rest level on top of whatever is tallest beneath their footprint,
-// like real building blocks rather than a single-width grid.
-const BLOCK_UNIT = 20;
-const BLOCK_COLORS = ['#FF6B6B', '#FFA94D', '#FFD43B', '#69DB7C', '#4ECDC4', '#4DABF7', '#9775FA', '#F783AC', '#8D6E63'];
-const BLOCK_SHAPES = [
-  { id: 'square', wUnits: 2, hUnits: 2 },
-  { id: 'wide', wUnits: 4, hUnits: 2 },
-  { id: 'triangle', wUnits: 2, hUnits: 2 },
-  { id: 'circle', wUnits: 2, hUnits: 2 },
-  { id: 'arch', wUnits: 2, hUnits: 2 }
-];
-let selectedBlockColor = BLOCK_COLORS[0];
-let selectedBlockShapeId = BLOCK_SHAPES[0].id;
-let blockHeightMap = [];
-let blockGridColumns = 0;
-
-function renderRelaxBlocks() {
-  return `
-    <div style="text-align:center;">
-      <p style="font-size:1.1rem; margin-bottom:1rem;">Choisis une forme et une couleur, puis clique dans la zone pour empiler des blocs. Reclique sur un bloc du dessus pour l'enlever !</p>
-      <div class="shape-palette">
-        ${BLOCK_SHAPES.map(s => `<button class="shape-swatch ${s.id === selectedBlockShapeId ? 'active' : ''}" onclick="selectBlockShape('${s.id}', this)"><span class="shape-preview shape-${s.id}"></span></button>`).join('')}
-      </div>
-      <div class="color-palette">
-        ${BLOCK_COLORS.map(c => `<button class="color-swatch ${c === selectedBlockColor ? 'active' : ''}" style="background:${c};" onclick="selectBlockColor('${c}', this)"></button>`).join('')}
-      </div>
-      <div id="blocksCanvas" class="blocks-canvas" onclick="handleBlocksCanvasClick(event)"></div>
-      <button class="btn btn-secondary" style="margin-top:1.5rem;" onclick="clearBlocks()">🧹 Effacer tout</button>
-    </div>
-  `;
-}
-
-function selectBlockColor(color, btn) {
-  selectedBlockColor = color;
-  document.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
-  if (btn) btn.classList.add('active');
-}
-
-function selectBlockShape(shapeId, btn) {
-  selectedBlockShapeId = shapeId;
-  document.querySelectorAll('.shape-swatch').forEach(el => el.classList.remove('active'));
-  if (btn) btn.classList.add('active');
-}
-
-function initBlocksCanvas() {
-  const canvas = document.getElementById('blocksCanvas');
-  if (!canvas) return;
-  const width = canvas.clientWidth || 300;
-  blockGridColumns = Math.max(1, Math.floor(width / BLOCK_UNIT));
-  blockHeightMap = new Array(blockGridColumns).fill(0);
-  canvas.innerHTML = '';
-}
-
-function handleBlocksCanvasClick(evt) {
-  const canvas = document.getElementById('blocksCanvas');
-  if (!canvas) return;
-  const shape = BLOCK_SHAPES.find(s => s.id === selectedBlockShapeId) || BLOCK_SHAPES[0];
-  const rect = canvas.getBoundingClientRect();
-  const x = evt.clientX - rect.left;
-  let startCol = Math.round(x / BLOCK_UNIT - shape.wUnits / 2);
-  startCol = Math.max(0, Math.min(blockGridColumns - shape.wUnits, startCol));
-  placeBlock(shape, startCol);
-}
-
-function placeBlock(shape, startCol) {
-  const canvas = document.getElementById('blocksCanvas');
-  if (!canvas) return;
-  const maxRowUnits = Math.max(shape.hUnits, Math.floor(canvas.clientHeight / BLOCK_UNIT));
-
-  let landingRow = 0;
-  for (let c = startCol; c < startCol + shape.wUnits; c++) {
-    landingRow = Math.max(landingRow, blockHeightMap[c] || 0);
-  }
-  if (landingRow + shape.hUnits > maxRowUnits) return; // that spot is full, ignore politely
-
-  for (let c = startCol; c < startCol + shape.wUnits; c++) {
-    blockHeightMap[c] = landingRow + shape.hUnits;
-  }
-
-  const block = document.createElement('div');
-  block.className = 'block-item shape-' + shape.id;
-  block.style.left = (startCol * BLOCK_UNIT) + 'px';
-  block.style.bottom = (landingRow * BLOCK_UNIT) + 'px';
-  block.style.width = (shape.wUnits * BLOCK_UNIT - 4) + 'px';
-  block.style.height = (shape.hUnits * BLOCK_UNIT - 4) + 'px';
-  block.style.background = selectedBlockColor;
-  block.style.setProperty('--wiggle', (Math.random() * 6 - 3) + 'deg');
-  block.dataset.startCol = startCol;
-  block.dataset.span = shape.wUnits;
-  block.dataset.row = landingRow;
-  block.dataset.hUnits = shape.hUnits;
-  block.onclick = function(e) {
-    e.stopPropagation();
-    removeBlock(block);
-  };
-  canvas.appendChild(block);
-  playPopSound(300 + landingRow * 8, 0.15);
-}
-
-function removeBlock(block) {
-  const startCol = parseInt(block.dataset.startCol, 10);
-  const span = parseInt(block.dataset.span, 10);
-  const row = parseInt(block.dataset.row, 10);
-  const hUnits = parseInt(block.dataset.hUnits, 10);
-  // Only removable if nothing rests on top of it anywhere in its footprint.
-  for (let c = startCol; c < startCol + span; c++) {
-    if (blockHeightMap[c] !== row + hUnits) return;
-  }
-  for (let c = startCol; c < startCol + span; c++) {
-    blockHeightMap[c] = row;
-  }
-  block.classList.add('block-pop-out');
-  playPopSound(220, 0.12);
-  setTimeout(() => block.remove(), 150);
-}
-
-function clearBlocks() {
-  const canvas = document.getElementById('blocksCanvas');
-  if (canvas) canvas.innerHTML = '';
-  blockHeightMap = new Array(blockGridColumns).fill(0);
-}
-
-// --- Bubble pop: bubbles fall from the top, tap to shoot them before they
-// reach the ground. No fail state — missing one just makes a soft splash,
-// this stays a no-pressure break, just with something to aim for.
-const BUBBLE_COLORS = ['#FFADAD', '#FFD6A5', '#FDFFB6', '#CAFFBF', '#9BF6FF', '#A0C4FF', '#BDB2FF', '#FFC6FF'];
-let bubbleSpawnTimers = [];
-let fallingBubbles = [];
-let bubbleRAF = null;
-let bubbleLastTick = null;
-let bubblesPopped = 0;
-let bubblesMissed = 0;
-
-function renderRelaxBubbles() {
-  return `
-    <div style="text-align:center;">
-      <p style="font-size:1.1rem; margin-bottom:1rem;">Vise les bulles qui tombent et fais-les éclater avant qu'elles touchent le sol !</p>
-      <div class="bubble-stats">🎯 Attrapées : <span id="bubblesPoppedCount">0</span> &nbsp; 💧 Tombées : <span id="bubblesMissedCount">0</span></div>
-      <div id="bubblesCanvas" class="bubbles-canvas">
-        <div class="bubbles-ground"></div>
-        <div class="bubble-shooter">🪄</div>
-      </div>
-    </div>
-  `;
-}
-
-function updateBubbleStats() {
-  const p = document.getElementById('bubblesPoppedCount');
-  const m = document.getElementById('bubblesMissedCount');
-  if (p) p.innerText = bubblesPopped;
-  if (m) m.innerText = bubblesMissed;
-}
-
-function stopBubbles() {
-  if (bubbleRAF) { cancelAnimationFrame(bubbleRAF); bubbleRAF = null; }
-  bubbleSpawnTimers.forEach(t => clearTimeout(t));
-  bubbleSpawnTimers = [];
-  bubbleLastTick = null;
-  fallingBubbles = [];
-}
-
-function initBubbles() {
-  const canvas = document.getElementById('bubblesCanvas');
-  if (!canvas) return;
-  stopBubbles();
-  bubblesPopped = 0;
-  bubblesMissed = 0;
-  updateBubbleStats();
-  const count = 8;
-  for (let i = 0; i < count; i++) {
-    const t = setTimeout(() => spawnFallingBubble(canvas), i * 700);
-    bubbleSpawnTimers.push(t);
-  }
-  bubbleRAF = requestAnimationFrame(bubbleTick);
-}
-
-function spawnFallingBubble(canvas) {
-  if (!canvas || !document.body.contains(canvas)) return;
-  const size = 32 + Math.random() * 34;
-  const x = Math.random() * Math.max(0, canvas.clientWidth - size);
-  const el = document.createElement('div');
-  el.className = 'bubble-item';
-  el.style.width = size + 'px';
-  el.style.height = size + 'px';
-  el.style.left = x + 'px';
-  el.style.top = -size + 'px';
-  el.style.background = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
-  const bubbleObj = { el, x, y: -size, size, speed: 22 + Math.random() * 30, popped: false };
-  el.onclick = function() { shootBubble(bubbleObj, canvas); };
-  canvas.insertBefore(el, canvas.firstChild);
-  fallingBubbles.push(bubbleObj);
-}
-
-function bubbleTick(ts) {
-  const canvas = document.getElementById('bubblesCanvas');
-  if (!canvas) { bubbleRAF = null; bubbleLastTick = null; return; } // left the bubbles screen
-  if (!bubbleLastTick) bubbleLastTick = ts;
-  const dt = Math.min((ts - bubbleLastTick) / 1000, 0.1);
-  bubbleLastTick = ts;
-
-  const groundY = canvas.clientHeight - 14; // 14px ground strip
-  fallingBubbles.forEach(b => {
-    if (b.popped) return;
-    b.y += b.speed * dt;
-    b.el.style.top = b.y + 'px';
-    if (b.y + b.size >= groundY) landBubble(b, canvas);
-  });
-  fallingBubbles = fallingBubbles.filter(b => !b.popped);
-  bubbleRAF = requestAnimationFrame(bubbleTick);
-}
-
-function respawnSoon(canvas) {
-  const delay = 300 + Math.random() * 900;
-  const t = setTimeout(() => spawnFallingBubble(canvas), delay);
-  bubbleSpawnTimers.push(t);
-}
-
-function shootBubble(b, canvas) {
-  if (b.popped) return;
-  b.popped = true;
-  bubblesPopped++;
-  updateBubbleStats();
-  playPopSound(550 + Math.random() * 300, 0.18);
-  spawnProjectile(canvas, b.x + b.size / 2, b.y + b.size / 2);
-  b.el.classList.add('popping');
-  setTimeout(() => b.el.remove(), 200);
-  respawnSoon(canvas);
-}
-
-function landBubble(b, canvas) {
-  if (b.popped) return;
-  b.popped = true;
-  bubblesMissed++;
-  updateBubbleStats();
-  b.el.classList.add('splash');
-  setTimeout(() => b.el.remove(), 250);
-  respawnSoon(canvas);
-}
-
-function spawnProjectile(canvas, targetX, targetY) {
-  const shooter = canvas.querySelector('.bubble-shooter');
-  const startX = shooter ? shooter.offsetLeft + shooter.offsetWidth / 2 : canvas.clientWidth / 2;
-  const startY = canvas.clientHeight - 10;
-  const p = document.createElement('div');
-  p.className = 'projectile';
-  p.style.left = startX + 'px';
-  p.style.top = startY + 'px';
-  canvas.appendChild(p);
-  requestAnimationFrame(() => {
-    p.style.transform = `translate(${targetX - startX}px, ${targetY - startY}px)`;
-    p.style.opacity = '0';
-  });
-  setTimeout(() => p.remove(), 220);
-}
+// --- Relax Zone (Détente): see relax.js ---
