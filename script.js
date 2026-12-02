@@ -37,6 +37,11 @@ function updateCurrentProfile(changes) {
 function levelLabel(age) { return age === '5' ? 'Maternelle' : '3e-4e année'; }
 
 function getNextIndex(gameKey, maxItems) {
+  // Rebuild the deck if the question bank changed size since it was saved
+  if (state.shuffledDecks[gameKey + '#n'] !== maxItems) {
+    state.shuffledDecks[gameKey] = [];
+    state.shuffledDecks[gameKey + '#n'] = maxItems;
+  }
   if (!state.shuffledDecks[gameKey] || state.shuffledDecks[gameKey].length === 0) {
     let arr = [];
     for(let i=0; i<maxItems; i++) arr.push(i);
@@ -405,6 +410,8 @@ function renderScreen(screenName) {
       if (state.subSubject === 'lire') {
         // The reading path is always local and step-by-step (never AI-generated)
         content = state.readStep ? renderReadStep() : renderReadPath();
+      } else if (typeof curriculumGame === 'function' && (content = curriculumGame())) {
+        // Québec curriculum activities (curriculum.js)
       } else if (!state.apiKey) {
         content = renderFallbackGame();
       } else {
@@ -421,6 +428,7 @@ function renderScreen(screenName) {
   }
   
   appDiv.innerHTML = renderHeader(screenName) + content;
+  if (screenName === 'game' && state.profileId) updateCurrentProfile({ decks: state.shuffledDecks });
 
   if (screenName === 'relax') {
     setTimeout(() => {
@@ -530,7 +538,8 @@ function selectProfile(id) {
   state.playerName = p.name;
   state.age = p.age;
   state.stars = p.stars || 0;
-  state.shuffledDecks = {};
+  // Questions already seen are remembered per child, so they don't come back day after day
+  state.shuffledDecks = p.decks || {};
   state.skipSubjectPrompt = true;
   renderScreen('subjectSelect');
   setTimeout(() => speakText(`Bonjour ${p.name} ! Que veux-tu apprendre aujourd'hui ?`), 50);
@@ -644,7 +653,15 @@ function renderSubSubjectSelect() {
         </div>
         <div class="choice-card" onclick="selectSubSubject('alphabet')">
           <div class="choice-icon">🔤</div>
-          <div class="choice-title">Alphabet</div>
+          <div class="choice-title">Les lettres</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('rimes')">
+          <div class="choice-icon">🎵</div>
+          <div class="choice-title">Les rimes</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('syllabes')">
+          <div class="choice-icon">👏</div>
+          <div class="choice-title">Les syllabes</div>
         </div>
         <div class="choice-card" onclick="selectSubSubject('vocab')">
           <div class="choice-icon">🐕</div>
@@ -662,6 +679,18 @@ function renderSubSubjectSelect() {
           <div class="choice-icon">🔲</div>
           <div class="choice-title">Formes</div>
         </div>
+        <div class="choice-card" onclick="selectSubSubject('chiffres')">
+          <div class="choice-icon">🔟</div>
+          <div class="choice-title">Les nombres</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('plusmoins')">
+          <div class="choice-icon">⚖️</div>
+          <div class="choice-title">Plus ou moins</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('suites')">
+          <div class="choice-icon">🔁</div>
+          <div class="choice-title">Les suites</div>
+        </div>
       `;
     }
   } else if (state.age === '9') {
@@ -672,12 +701,24 @@ function renderSubSubjectSelect() {
           <div class="choice-title">Lecture</div>
         </div>
         <div class="choice-card" onclick="selectSubSubject('verbs')">
-          <div class="choice-icon">⏱️</div>
-          <div class="choice-title">Verbes</div>
+          <div class="choice-icon">🔎</div>
+          <div class="choice-title">Trouve le verbe</div>
         </div>
         <div class="choice-card" onclick="selectSubSubject('grammar')">
           <div class="choice-icon">🧩</div>
           <div class="choice-title">Grammaire</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('conjugaison')">
+          <div class="choice-icon">🕒</div>
+          <div class="choice-title">Conjugaison</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('orthographe')">
+          <div class="choice-icon">✍️</div>
+          <div class="choice-title">Orthographe</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('vocabulaire')">
+          <div class="choice-icon">📚</div>
+          <div class="choice-title">Vocabulaire</div>
         </div>
       `;
     } else if (state.subject === 'math') {
@@ -689,6 +730,22 @@ function renderSubSubjectSelect() {
         <div class="choice-card" onclick="selectSubSubject('logic')">
           <div class="choice-icon">📝</div>
           <div class="choice-title">Problèmes</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('fractions')">
+          <div class="choice-icon">🍕</div>
+          <div class="choice-title">Fractions</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('nombres')">
+          <div class="choice-icon">🔢</div>
+          <div class="choice-title">Nombres</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('decimaux')">
+          <div class="choice-icon">💲</div>
+          <div class="choice-title">Décimaux et argent</div>
+        </div>
+        <div class="choice-card" onclick="selectSubSubject('geometrie')">
+          <div class="choice-icon">📐</div>
+          <div class="choice-title">Géométrie et mesure</div>
         </div>
       `;
     }
@@ -2494,9 +2551,20 @@ function renderReadStep() {
   const n = state.readStep;
   let instruction = '', spoken = '', top = '', options = [], optClass = 'read-opt-letter';
 
-  if (n === 1) {
+  if (n === 1 && Math.random() < 0.4) {
+    // Variante : même voyelle en majuscule → minuscule
+    const vowels = ['a', 'e', 'i', 'o', 'u', 'é'];
+    readCorrect = vowels[getNextIndex('readVowelCase', vowels.length)];
+    const up = readCorrect === 'é' ? 'É' : readCorrect.toUpperCase();
+    options = readShuffle([readCorrect, ...readPickOthers(vowels, [readCorrect], 3)]);
+    spoken = `Trouve la même lettre en minuscule`;
+    instruction = `Trouve la même lettre en minuscule`;
+    top = `<div class="big-letter read-text">${up}</div>`;
+    readHelpText = READ_VOWELS[readCorrect];
+    readRewardText = `Oui ! ${READ_VOWELS[readCorrect]}`;
+  } else if (n === 1) {
     const letters = Object.keys(READ_VOWELS);
-    readCorrect = letters[Math.floor(Math.random() * letters.length)];
+    readCorrect = letters[getNextIndex('readVowels', letters.length)];
     options = readShuffle([readCorrect, ...readPickOthers(letters, [readCorrect], 3)]);
     spoken = `Trouve la lettre qui fait : ${READ_VOWELS[readCorrect]}`;
     instruction = `Trouve la lettre qui fait le son…`;
@@ -2514,8 +2582,9 @@ function renderReadStep() {
     readHelpText = item.w;
     readRewardText = `Oui ! ${item.w} commence par ${item.l}`;
   } else if (n === 3) {
-    const c = READ_CONS[Math.floor(Math.random() * READ_CONS.length)];
-    const v = READ_SYL_VOWELS[Math.floor(Math.random() * READ_SYL_VOWELS.length)];
+    const combo = getNextIndex('readSyllables', READ_CONS.length * READ_SYL_VOWELS.length);
+    const c = READ_CONS[Math.floor(combo / READ_SYL_VOWELS.length)];
+    const v = READ_SYL_VOWELS[combo % READ_SYL_VOWELS.length];
     readCorrect = c + v;
     const sameCons = readPickOthers(READ_SYL_VOWELS, [v], 2).map(x => c + x);
     const sameVowel = readPickOthers(READ_CONS, [c], 1).map(x => x + v);
@@ -2540,11 +2609,15 @@ function renderReadStep() {
     readHelpText = word;
     readRewardText = `Bravo ! Tu as lu : ${word}`;
   } else {
-    const item = READ_SENTENCES[getNextIndex('readSentences', READ_SENTENCES.length)];
+    // Half fixed sentences, half generated ones ("Zoé a vu un lama.") so they rarely repeat
+    const item = (typeof makeReadSentence === 'function' && Math.random() < 0.6)
+      ? makeReadSentence()
+      : READ_SENTENCES[getNextIndex('readSentences', READ_SENTENCES.length)];
     readCorrect = item.e;
     optClass = 'read-opt-picture';
     const inSentence = READ_WORDS.filter(w => item.t.toLowerCase().includes(w.s.map(readSyl).join(''))).map(w => w.e);
-    options = readShuffle([item.e, ...readPickOthers(READ_SENTENCES.map(s => s.e), [item.e, ...inSentence], 3)]);
+    const pool = [...new Set([...READ_SENTENCES.map(s => s.e), ...(typeof READ_OBJECTS !== 'undefined' ? READ_OBJECTS.map(o => o[2]) : [])])];
+    options = readShuffle([item.e, ...readPickOthers(pool, [item.e, ...inSentence], 3)]);
     spoken = `Lis la phrase, puis trouve la bonne image.`;
     instruction = `Lis la phrase, puis trouve l'image`;
     top = `<div class="read-sentence read-text">${item.t.split(' ').map(w =>

@@ -804,3 +804,34 @@ p {
   .read-syllables .syllable-chip { font-size: 2.4rem; }
   .read-step { gap: 0.6rem; padding: 0.8rem; }
 }
+
+/* --- Activités du programme québécois (curriculum.js) --- */
+.quiz-opt { text-transform: none !important; }
+.quiz-visual { margin: 0.5rem 0 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+.quiz-feedback { font-size: 1.25rem; font-weight: 700; color: var(--text-dark); max-width: 640px; margin: 0 auto 0.5rem; text-align: center; }
+.big-letter { font-size: 5rem; font-weight: 800; color: var(--primary); line-height: 1.1; }
+.big-word { font-size: 2.4rem; font-weight: 700; color: var(--text-dark); text-align: center; line-height: 1.4; }
+.big-word small { font-size: 1.1rem; color: #888; }
+.blank { color: var(--primary); letter-spacing: 0.1em; }
+.big-frac { font-size: 3rem; }
+.frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.05; margin: 0 0.15em; font-weight: 800; }
+.frac > span:first-child { border-bottom: 3px solid currentColor; padding: 0 0.2em; }
+.pic-opt { font-size: 3.2rem !important; display: flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 0.6rem !important; }
+.pic-opt small { font-size: 1rem; font-family: 'Andika', 'Nunito', sans-serif; text-transform: none; margin-top: 0.3rem; }
+.grp-opt { font-size: 2rem !important; line-height: 1.25; padding: 0.8rem !important; min-height: 90px; }
+.grp { letter-spacing: 0.1em; word-break: break-all; }
+.text-opt { font-size: 1.35rem !important; padding: 0.9rem !important; }
+.pattern-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; font-size: 2.6rem; }
+.pattern-q { color: var(--primary); font-weight: 900; border: 3px dashed var(--primary); border-radius: 12px; padding: 0 0.5rem; }
+.dice { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 6px; padding: 14px; background: #fff; border: 4px solid #2d3436; border-radius: 18px; }
+.dice span { border-radius: 50%; }
+.dice span.on { background: #2d3436; }
+.frac-svg, .geo-svg { width: 100%; max-width: 320px; height: auto; }
+.place-table { margin: 0.4rem auto 0; border-collapse: collapse; font-size: 1.1rem; }
+.place-table th, .place-table td { border: 2px solid var(--secondary); padding: 0.2rem 0.7rem; text-align: center; }
+.place-table th { background: var(--secondary); color: #fff; }
+@media (max-width: 600px) {
+  .big-word { font-size: 1.7rem; }
+  .pic-opt { font-size: 2.4rem !important; }
+  .pattern-row { font-size: 1.9rem; }
+}
