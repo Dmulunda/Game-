@@ -315,6 +315,7 @@ function renderHeader(screenName) {
   if (screenName === 'subSubjectSelect') backTarget = 'subjectSelect';
   if (screenName === 'game') {
     backTarget = (state.subject === 'math' || state.subject === 'french') ? 'subSubjectSelect' : 'subjectSelect';
+    if (state.subSubject === 'lire' && state.readStep) backTarget = 'readPath';
   }
   if (screenName === 'relax') backTarget = state.previousScreen || 'subjectSelect';
 
@@ -383,6 +384,11 @@ function renderScreen(screenName) {
     case 'relax':
       content = renderRelax();
       break;
+    case 'readPath':
+      state.readStep = null;
+      state.currentScreen = 'game';
+      appDiv.innerHTML = renderHeader('game') + renderReadPath();
+      return;
     case 'ageSelect':
       content = renderAgeSelect();
       break;
@@ -396,7 +402,10 @@ function renderScreen(screenName) {
       content = renderSettings();
       break;
     case 'game':
-      if (!state.apiKey) {
+      if (state.subSubject === 'lire') {
+        // The reading path is always local and step-by-step (never AI-generated)
+        content = state.readStep ? renderReadStep() : renderReadPath();
+      } else if (!state.apiKey) {
         content = renderFallbackGame();
       } else {
         content = `
@@ -628,6 +637,11 @@ function renderSubSubjectSelect() {
   if (state.age === '5') {
     if (state.subject === 'french') {
       optionsHtml = `
+        <div class="choice-card read-feature" onclick="selectSubSubject('lire')">
+          <div class="choice-icon">📚</div>
+          <div class="choice-title">Apprendre à lire</div>
+          <p>5 étapes</p>
+        </div>
         <div class="choice-card" onclick="selectSubSubject('alphabet')">
           <div class="choice-icon">🔤</div>
           <div class="choice-title">Alphabet</div>
@@ -636,10 +650,7 @@ function renderSubSubjectSelect() {
           <div class="choice-icon">🐕</div>
           <div class="choice-title">Vocabulaire</div>
         </div>
-        <div class="choice-card" onclick="selectSubSubject('syllables')">
-          <div class="choice-icon">📖</div>
-          <div class="choice-title">Je commence à lire</div>
-        </div>
+
       `;
     } else if (state.subject === 'math') {
       optionsHtml = `
@@ -697,6 +708,7 @@ function renderSubSubjectSelect() {
 
 function selectSubSubject(subSubject) {
   state.subSubject = subSubject;
+  state.readStep = null;
   renderScreen('game');
 }
 
@@ -2354,6 +2366,253 @@ window.checkReading5 = function(btn, answer) {
   } else {
     highlightAnswer(btn, false);
     handleWrongAnswer(); speakText("Essaie encore !");
+  }
+}
+
+// =====================================================================
+// --- Apprendre à lire (Maternelle) : parcours en 5 étapes ---
+// 1. Les voyelles  2. Le premier son  3. Les syllabes  4. Les mots  5. Les phrases
+// L'enfant lit d'abord ; la voix ne lit le mot qu'en aide (après une erreur) ou en récompense.
+// =====================================================================
+const READ_GOAL = 8; // bonnes réponses du premier coup pour débloquer l'étape suivante
+
+const READ_STEPS = [
+  { n: 1, icon: '🔤', title: 'Les voyelles', hint: 'a, i, o, u, é' },
+  { n: 2, icon: '👂', title: 'Le premier son', hint: 's comme souris' },
+  { n: 3, icon: '🧩', title: 'Les syllabes', hint: 'm + a = ma' },
+  { n: 4, icon: '📖', title: 'Je lis des mots', hint: 'mo-to, vé-lo' },
+  { n: 5, icon: '💬', title: 'Je lis des phrases', hint: 'Léo a une moto.' }
+];
+
+// Voyelle écrite → ce que la voix doit prononcer
+const READ_VOWELS = { a: 'a', e: 'euh', i: 'i', o: 'o', u: 'u', 'é': 'é' };
+
+// Mots qui commencent par un son clair (étape 2)
+const READ_FIRST_SOUND = [
+  { w: 'lune', l: 'l', e: '🌙' }, { w: 'lapin', l: 'l', e: '🐰' }, { w: 'lion', l: 'l', e: '🦁' },
+  { w: 'moto', l: 'm', e: '🏍️' }, { w: 'mouton', l: 'm', e: '🐑' }, { w: 'maison', l: 'm', e: '🏠' },
+  { w: 'souris', l: 's', e: '🐭' }, { w: 'soleil', l: 's', e: '☀️' }, { w: 'sapin', l: 's', e: '🌲' },
+  { w: 'robot', l: 'r', e: '🤖' }, { w: 'renard', l: 'r', e: '🦊' }, { w: 'radio', l: 'r', e: '📻' },
+  { w: 'fusée', l: 'f', e: '🚀' }, { w: 'fleur', l: 'f', e: '🌸' }, { w: 'feu', l: 'f', e: '🔥' },
+  { w: 'nuage', l: 'n', e: '☁️' }, { w: 'nez', l: 'n', e: '👃' },
+  { w: 'pomme', l: 'p', e: '🍎' }, { w: 'papillon', l: 'p', e: '🦋' },
+  { w: 'tomate', l: 't', e: '🍅' }, { w: 'tortue', l: 't', e: '🐢' },
+  { w: 'vache', l: 'v', e: '🐄' }, { w: 'vélo', l: 'v', e: '🚲' },
+  { w: 'bateau', l: 'b', e: '⛵' }, { w: 'banane', l: 'b', e: '🍌' },
+  { w: 'dé', l: 'd', e: '🎲' }, { w: 'dinosaure', l: 'd', e: '🦕' },
+  { w: 'zèbre', l: 'z', e: '🦓' }, { w: 'jus', l: 'j', e: '🧃' },
+  { w: 'avion', l: 'a', e: '✈️' }, { w: 'ananas', l: 'a', e: '🍍' },
+  { w: 'île', l: 'i', e: '🏝️' }, { w: 'orange', l: 'o', e: '🍊' }, { w: 'olive', l: 'o', e: '🫒' }
+];
+const READ_LETTERS = ['a', 'i', 'o', 'u', 'é', 'l', 'm', 's', 'r', 'f', 'n', 'p', 't', 'v', 'b', 'd', 'z', 'j'];
+
+// Étape 3 : consonnes + voyelles qui se prononcent bien
+const READ_CONS = ['m', 'l', 's', 'r', 'f', 'n', 'p', 't', 'v', 'b', 'd'];
+const READ_SYL_VOWELS = ['a', 'i', 'o', 'u', 'é'];
+
+// Étape 4 : mots simples. (x) = lettre muette, affichée en gris.
+const READ_WORDS = [
+  { s: ['mo', 'to'], e: '🏍️' }, { s: ['vé', 'lo'], e: '🚲' }, { s: ['bé', 'bé'], e: '👶' },
+  { s: ['lu', 'ne'], e: '🌙' }, { s: ['to', 'ma', 'te'], e: '🍅' }, { s: ['ba', 'na', 'ne'], e: '🍌' },
+  { s: ['va', 'li', 'se'], e: '🧳' }, { s: ['ca', 'fé'], e: '☕' }, { s: ['ra', 'di', 'o'], e: '📻' },
+  { s: ['ro', 'be'], e: '👗' }, { s: ['tu', 'li', 'pe'], e: '🌷' }, { s: ['ca', 'na', 'pé'], e: '🛋️' },
+  { s: ['pi', 'ra', 'te'], e: '🏴‍☠️' }, { s: ['ro', 'bo(t)'], e: '🤖' }, { s: ['ta', 'xi'], e: '🚕' },
+  { s: ['sa', 'la', 'de'], e: '🥗' }, { s: ['ca', 'ba', 'ne'], e: '🛖' }, { s: ['pi', 'a', 'no'], e: '🎹' },
+  { s: ['la', 'ma'], e: '🦙' }, { s: ['ju', 'do'], e: '🥋' }, { s: ['a', 'na', 'na(s)'], e: '🍍' }
+];
+
+// Étape 5 : petites phrases. Les mots outils (le, la, un, une, a, est, va) s'apprennent en lisant.
+const READ_SENTENCES = [
+  { t: 'Léo a une moto.', e: '🏍️' }, { t: 'Lili a un vélo.', e: '🚲' }, { t: 'Mila a une valise.', e: '🧳' },
+  { t: 'Tom a une tomate.', e: '🍅' }, { t: 'Papa a une radio.', e: '📻' }, { t: 'La lune est là.', e: '🌙' },
+  { t: 'Le robot va vite.', e: '🤖' }, { t: 'Nina a une robe.', e: '👗' }, { t: 'Sami a une banane.', e: '🍌' },
+  { t: 'Lola a un piano.', e: '🎹' }, { t: 'Ali a un taxi.', e: '🚕' }, { t: 'Lina a une tulipe.', e: '🌷' },
+  { t: 'Le lama a vu Léo.', e: '🦙' }, { t: 'Le bébé a un ananas.', e: '🍍' }
+];
+
+let readCorrect = '';
+let readFirstTry = true;
+let readWrongCount = 0;
+let readHelpText = '';   // read aloud after a mistake
+let readRewardText = ''; // read aloud after the right answer
+
+function readProgress() {
+  const p = currentProfile();
+  return (p && p.readSteps) || {};
+}
+function readStepUnlocked(n) {
+  if (n === 1) return true;
+  return (readProgress()[n - 1] || 0) >= READ_GOAL;
+}
+function readShuffle(arr) { return [...arr].sort(() => Math.random() - 0.5); }
+function readPickOthers(pool, exclude, n) {
+  return readShuffle(pool.filter(x => !exclude.includes(x))).slice(0, n);
+}
+function readSay(t) { return t.replace(/\(|\)/g, ''); }
+function readSyl(t) { return t.replace(/\((.*?)\)/g, '').replace(/[()]/g, ''); }
+function readSylHtml(t) { return t.replace(/\((.*?)\)/g, '<span class="muet">$1</span>'); }
+function readJs(t) { return t.replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+
+function renderReadPath() {
+  setTimeout(() => speakText("Apprendre à lire ! Choisis une étape."), 400);
+  const prog = readProgress();
+  return `
+    <div class="slide">
+      <h2 style="display:flex; align-items:center; justify-content:center;">📚 Apprendre à lire ${getAudioButtonHtml("Apprendre à lire ! Choisis une étape.")}</h2>
+      <div class="read-path">
+        ${READ_STEPS.map(st => {
+          const open = readStepUnlocked(st.n);
+          const done = Math.min(prog[st.n] || 0, READ_GOAL);
+          const pct = Math.round(done / READ_GOAL * 100);
+          return `
+            <div class="choice-card read-step ${open ? '' : 'locked'}" onclick="${open ? `openReadStep(${st.n})` : `speakText('Termine d\\'abord l\\'étape ${st.n - 1} !', true)`}">
+              <div class="read-step-num">${open ? st.n : '🔒'}</div>
+              <div class="choice-icon" style="font-size:2.6rem; margin:0;">${st.icon}</div>
+              <div style="flex:1; text-align:left;">
+                <div class="choice-title" style="font-size:1.3rem;">${st.title}</div>
+                <div class="read-hint">${st.hint}</div>
+                <div class="read-bar"><div style="width:${pct}%"></div></div>
+              </div>
+              <div class="read-stars">${done >= READ_GOAL ? '✅' : `⭐ ${done}/${READ_GOAL}`}</div>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function openReadStep(n) {
+  state.readStep = n;
+  renderScreen('game');
+}
+
+function renderReadStep() {
+  readFirstTry = true;
+  readWrongCount = 0;
+  readHelpText = '';
+  readRewardText = '';
+  const n = state.readStep;
+  let instruction = '', spoken = '', top = '', options = [], optClass = 'read-opt-letter';
+
+  if (n === 1) {
+    const letters = Object.keys(READ_VOWELS);
+    readCorrect = letters[Math.floor(Math.random() * letters.length)];
+    options = readShuffle([readCorrect, ...readPickOthers(letters, [readCorrect], 3)]);
+    spoken = `Trouve la lettre qui fait : ${READ_VOWELS[readCorrect]}`;
+    instruction = `Trouve la lettre qui fait le son…`;
+    top = `<button class="btn read-listen" onclick="speakText('${readJs(READ_VOWELS[readCorrect])}', true, 0.7)">🔊 Écouter le son</button>`;
+    readHelpText = READ_VOWELS[readCorrect];
+    readRewardText = `Oui ! ${READ_VOWELS[readCorrect]}`;
+  } else if (n === 2) {
+    const item = READ_FIRST_SOUND[getNextIndex('readFirstSound', READ_FIRST_SOUND.length)];
+    readCorrect = item.l;
+    options = readShuffle([item.l, ...readPickOthers(READ_LETTERS, [item.l], 3)]);
+    spoken = `${item.w}. Par quelle lettre commence le mot ${item.w} ?`;
+    instruction = `Par quelle lettre commence ce mot ?`;
+    top = `<div class="read-picture" onclick="speakText('${readJs(item.w)}', true, 0.7)">${item.e}</div>
+           <button class="btn read-listen" onclick="speakText('${readJs(item.w)}', true, 0.7)">🔊 Écouter le mot</button>`;
+    readHelpText = item.w;
+    readRewardText = `Oui ! ${item.w} commence par ${item.l}`;
+  } else if (n === 3) {
+    const c = READ_CONS[Math.floor(Math.random() * READ_CONS.length)];
+    const v = READ_SYL_VOWELS[Math.floor(Math.random() * READ_SYL_VOWELS.length)];
+    readCorrect = c + v;
+    const sameCons = readPickOthers(READ_SYL_VOWELS, [v], 2).map(x => c + x);
+    const sameVowel = readPickOthers(READ_CONS, [c], 1).map(x => x + v);
+    options = readShuffle([readCorrect, ...sameCons, ...sameVowel]);
+    spoken = `Écoute bien : ${readCorrect}`;
+    instruction = `Écoute et trouve la syllabe`;
+    top = `<button class="btn read-listen" onclick="speakText('${readCorrect}', true, 0.6)">🔊 Écouter</button>`;
+    readHelpText = `${c}, ${v} : ${readCorrect}`;
+    readRewardText = `Oui ! ${readCorrect}`;
+    state.readLastFusion = `${c} + ${v} = ${readCorrect}`;
+  } else if (n === 4) {
+    const item = READ_WORDS[getNextIndex('readWords', READ_WORDS.length)];
+    const word = item.s.map(readSyl).join('');
+    readCorrect = item.e;
+    optClass = 'read-opt-picture';
+    options = readShuffle([item.e, ...readPickOthers(READ_WORDS.map(w => w.e), [item.e], 3)]);
+    spoken = `Lis le mot, puis trouve la bonne image.`;
+    instruction = `Lis le mot, puis trouve l'image`;
+    top = `<div class="read-syllables">${item.s.map(sy =>
+            `<span class="syllable-chip read-text" onclick="speakText('${readJs(readSyl(sy))}', true, 0.6)">${readSylHtml(sy)}</span>`).join('')}</div>
+           <div class="read-tip">Touche une syllabe pour l'entendre</div>`;
+    readHelpText = word;
+    readRewardText = `Bravo ! Tu as lu : ${word}`;
+  } else {
+    const item = READ_SENTENCES[getNextIndex('readSentences', READ_SENTENCES.length)];
+    readCorrect = item.e;
+    optClass = 'read-opt-picture';
+    const inSentence = READ_WORDS.filter(w => item.t.toLowerCase().includes(w.s.map(readSyl).join(''))).map(w => w.e);
+    options = readShuffle([item.e, ...readPickOthers(READ_SENTENCES.map(s => s.e), [item.e, ...inSentence], 3)]);
+    spoken = `Lis la phrase, puis trouve la bonne image.`;
+    instruction = `Lis la phrase, puis trouve l'image`;
+    top = `<div class="read-sentence read-text">${item.t.split(' ').map(w =>
+            `<span class="read-word" onclick="speakText('${readJs(w.replace(/[.!?]/g, ''))}', true, 0.7)">${w}</span>`).join(' ')}</div>
+           <div class="read-tip">Touche un mot pour l'entendre</div>`;
+    readHelpText = item.t;
+    readRewardText = `Bravo ! Tu as lu : ${item.t}`;
+  }
+
+  setTimeout(() => speakText(spoken, false, 0.8), 400);
+  const done = Math.min(readProgress()[n] || 0, READ_GOAL);
+  const st = READ_STEPS[n - 1];
+
+  return `
+    <div class="glass-card slide" id="gameCard">
+      <div class="game-area">
+        <div class="read-step-badge">${st.icon} Étape ${n} · ${st.title} · ${done >= READ_GOAL ? '✅' : `⭐ ${done}/${READ_GOAL}`}</div>
+        <div class="question-text" style="display:flex; align-items:center; font-size:1.7rem;">
+          ${instruction} ${getAudioButtonHtml(spoken)}
+        </div>
+        ${top}
+        <div id="readFeedback" class="read-feedback"></div>
+        <div class="answers-grid">
+          ${options.map(o => `<button class="btn btn-primary answer-btn read-text ${optClass}" onclick="checkRead(this, '${readJs(o)}')">${o}</button>`).join('')}
+        </div>
+        <button class="btn btn-secondary" onclick="renderScreen('game')" style="margin-top:2rem;">Autre question ➔</button>
+      </div>
+    </div>
+  `;
+}
+
+window.checkRead = function(btn, answer) {
+  const fb = document.getElementById('readFeedback');
+  if (answer === readCorrect) {
+    highlightAnswer(btn, true);
+    handleCorrectAnswer();
+    const n = state.readStep;
+    const prog = Object.assign({}, readProgress());
+    const before = prog[n] || 0;
+    if (readFirstTry) prog[n] = before + 1;
+    updateCurrentProfile({ readSteps: prog });
+    if (fb && n === 3 && state.readLastFusion) fb.innerHTML = state.readLastFusion;
+    const unlocked = readFirstTry && before + 1 === READ_GOAL && n < READ_STEPS.length;
+    const finishedAll = readFirstTry && before + 1 === READ_GOAL && n === READ_STEPS.length;
+    setTimeout(() => {
+      speakText(readRewardText, true, 0.8);
+      if (unlocked) setTimeout(() => speakText(`Bravo ! Tu as débloqué l'étape ${n + 1} !`, true), 2200);
+      if (finishedAll) setTimeout(() => speakText(`Bravo ! Tu sais lire des phrases !`, true), 2200);
+    }, 700);
+    if (unlocked || finishedAll) {
+      if (fb) fb.innerHTML += `<div style="margin-top:.5rem;">🎉 ${unlocked ? `Étape ${n + 1} débloquée !` : 'Toutes les étapes réussies !'}</div>`;
+      setTimeout(() => playConfetti(), 900);
+      setTimeout(() => { state.readStep = null; renderScreen('game'); }, 5000);
+    } else {
+      setTimeout(() => renderScreen('game'), 3000);
+    }
+  } else {
+    readFirstTry = false;
+    readWrongCount++;
+    highlightAnswer(btn, false);
+    handleWrongAnswer();
+    if (readWrongCount >= 2) {
+      // Help: now the voice reads it for her
+      speakText(`Écoute : ${readHelpText}`, true, 0.7);
+      if (fb) fb.innerHTML = `🔊 ${readHelpText}`;
+    } else {
+      speakText("Essaie encore !");
+    }
   }
 }
 
