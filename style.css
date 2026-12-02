@@ -755,3 +755,20 @@ p {
   h1 { font-size: 1.5rem; margin-bottom: 0.4rem; }
   .visual-items { min-height: 60px; }
 }
+
+/* --- Profils enfants --- */
+.profile-card { position: relative; }
+.profile-delete {
+  position: absolute; top: 8px; right: 8px;
+  width: 28px; height: 28px; border-radius: 50%;
+  border: none; background: rgba(0,0,0,0.06); color: #888;
+  font-size: 0.9rem; cursor: pointer; opacity: 0.6;
+}
+.profile-delete:hover { opacity: 1; background: #FF6B6B; color: #fff; }
+.avatar-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+.avatar-btn {
+  font-size: 2.2rem; width: 64px; height: 64px; border-radius: 50%;
+  border: 3px solid transparent; background: #fff; cursor: pointer;
+  box-shadow: 0 3px 0 rgba(0,0,0,0.08);
+}
+.avatar-btn.selected { border-color: var(--secondary); transform: scale(1.1); }

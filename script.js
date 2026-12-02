@@ -11,8 +11,30 @@ const state = {
   voiceURI: localStorage.getItem('educajeux_voice_uri') || '',
   shuffledDecks: {},
   previousScreen: null,
-  relaxMode: 'blocks'
+  relaxMode: 'blocks',
+  profileId: null,
+  newProfile: null // { name, avatar } while a parent is adding a child
 };
+
+// --- Profils (un par enfant) ---
+const PROFILE_AVATARS = ['🦁', '🐼', '🦄', '🐸', '🚀', '🦖', '🐱', '🐶', '🦋', '⚽'];
+function loadProfiles() {
+  try { return JSON.parse(localStorage.getItem('educajeux_profiles')) || []; } catch (e) { return []; }
+}
+function saveProfiles(list) {
+  try { localStorage.setItem('educajeux_profiles', JSON.stringify(list)); } catch (e) {}
+}
+function currentProfile() {
+  return loadProfiles().find(p => p.id === state.profileId) || null;
+}
+function updateCurrentProfile(changes) {
+  const list = loadProfiles();
+  const p = list.find(x => x.id === state.profileId);
+  if (!p) return;
+  Object.assign(p, changes);
+  saveProfiles(list);
+}
+function levelLabel(age) { return age === '5' ? 'Maternelle' : '3e-4e année'; }
 
 function getNextIndex(gameKey, maxItems) {
   if (!state.shuffledDecks[gameKey] || state.shuffledDecks[gameKey].length === 0) {
@@ -147,6 +169,8 @@ function makeHTMLWordsClickable(htmlString) {
 
 // --- Helper Functions ---
 function playConfetti() {
+  // The confetti library comes from the internet; without it the game must keep going.
+  if (typeof confetti !== 'function') return;
   confetti({
     particleCount: 100,
     spread: 70,
@@ -287,7 +311,7 @@ function renderHeader(screenName) {
   
   let backTarget = '';
   if (screenName === 'ageSelect') backTarget = 'welcome';
-  if (screenName === 'subjectSelect') backTarget = 'ageSelect';
+  if (screenName === 'subjectSelect') backTarget = state.profileId ? 'welcome' : 'ageSelect';
   if (screenName === 'subSubjectSelect') backTarget = 'subjectSelect';
   if (screenName === 'game') {
     backTarget = (state.subject === 'math' || state.subject === 'french') ? 'subSubjectSelect' : 'subjectSelect';
@@ -331,8 +355,8 @@ function renderHeader(screenName) {
         ${settingsBtnHtml}
         ${voiceBtnHtml}
         ${relaxBtnHtml}
-        <div class="player-info" onclick="renderScreen('welcome')" title="Retourner au début">
-          👤 ${state.playerName} ${state.age ? `(${state.age === '5' ? '5 ans' : '8-9 ans'})` : ''}
+        <div class="player-info" onclick="renderScreen('welcome')" title="Changer de joueur">
+          ${(currentProfile() && currentProfile().avatar) || '👤'} ${state.playerName} ${state.age ? `(${levelLabel(state.age)})` : ''}
         </div>
       </div>
       <div class="score-display">
@@ -398,28 +422,117 @@ function renderScreen(screenName) {
 }
 
 function renderWelcome() {
+  const profiles = loadProfiles();
+  state.profileId = null;
+  if (profiles.length === 0) return renderAddProfile();
+  setTimeout(() => speakText("Qui joue ?"), 400);
   return `
-    <div class="glass-card slide">
-      <h1>Bienvenue sur Éducajeux ! 🚀</h1>
-      <p>Apprendre en s'amusant</p>
-      <div style="margin-top: 2rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%;">
-        <input type="text" id="nameInput" class="input-field" placeholder="Ton prénom" value="${state.playerName}">
-        <button class="btn btn-primary" onclick="handleNameSubmit()">Jouer !</button>
+    <div class="slide">
+      <h1 style="text-align:center;">Bienvenue sur Éducajeux ! 🚀</h1>
+      <h2 style="display:flex; align-items:center; justify-content:center;">Qui joue ? ${getAudioButtonHtml("Qui joue ?")}</h2>
+      <div class="choice-grid">
+        ${profiles.map(p => `
+          <div class="choice-card profile-card" onclick="selectProfile('${p.id}')">
+            <button class="profile-delete" title="Supprimer ce profil" onclick="event.stopPropagation(); deleteProfile('${p.id}')">✕</button>
+            <div class="choice-icon">${p.avatar}</div>
+            <div class="choice-title">${escapeHtml(p.name)}</div>
+            <p>${levelLabel(p.age)} · ⭐ ${p.stars || 0}</p>
+          </div>`).join('')}
+        <div class="choice-card" onclick="renderScreenRaw(renderAddProfile())">
+          <div class="choice-icon">➕</div>
+          <div class="choice-title">Ajouter un enfant</div>
+        </div>
       </div>
     </div>
   `;
 }
 
-function handleNameSubmit() {
-  const nameInput = document.getElementById('nameInput');
-  if (nameInput.value.trim() !== '') {
-    state.playerName = nameInput.value.trim();
-    localStorage.setItem('educajeux_player', state.playerName);
-    renderScreen('ageSelect');
-    if(state.age === '5' || state.age === null) {
-      speakText(`Bonjour ${state.playerName}!`);
-    }
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Show a screen built outside renderScreen (profile creation steps)
+function renderScreenRaw(html) {
+  state.currentScreen = 'welcome';
+  appDiv.innerHTML = html;
+}
+
+function renderAddProfile() {
+  if (!state.newProfile) state.newProfile = { name: '', avatar: PROFILE_AVATARS[0] };
+  const np = state.newProfile;
+  const hasProfiles = loadProfiles().length > 0;
+  return `
+    <div class="glass-card slide">
+      <h1>${hasProfiles ? 'Nouveau joueur' : 'Bienvenue sur Éducajeux ! 🚀'}</h1>
+      <p>Un parent peut écrire le prénom de l'enfant.</p>
+      <div style="margin-top: 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%;">
+        <input type="text" id="nameInput" class="input-field" placeholder="Prénom" maxlength="20" value="${escapeHtml(np.name)}"
+               oninput="state.newProfile.name = this.value">
+        <p style="margin:0;">Choisis ton image :</p>
+        <div class="avatar-row">
+          ${PROFILE_AVATARS.map(a => `<button class="avatar-btn ${a === np.avatar ? 'selected' : ''}" onclick="pickAvatar('${a}')">${a}</button>`).join('')}
+        </div>
+        <p style="margin:0;">Niveau :</p>
+        <div class="choice-grid" style="width:100%;">
+          <div class="choice-card" onclick="createProfile('5')">
+            <div class="choice-icon">🧸</div>
+            <div class="choice-title">Maternelle</div>
+            <p>4-5 ans</p>
+          </div>
+          <div class="choice-card" onclick="createProfile('9')">
+            <div class="choice-icon">🎒</div>
+            <div class="choice-title">3e - 4e année</div>
+            <p>8-10 ans</p>
+          </div>
+        </div>
+        ${hasProfiles ? `<button class="btn btn-secondary" onclick="state.newProfile = null; renderScreen('welcome')">Annuler</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function pickAvatar(a) {
+  const input = document.getElementById('nameInput');
+  if (input) state.newProfile.name = input.value;
+  state.newProfile.avatar = a;
+  renderScreenRaw(renderAddProfile());
+}
+
+function createProfile(age) {
+  const input = document.getElementById('nameInput');
+  const name = (input ? input.value : state.newProfile.name).trim();
+  if (!name) {
+    if (input) { input.focus(); input.classList.add('wrong-shake'); setTimeout(() => input.classList.remove('wrong-shake'), 500); }
+    speakText("Écris d'abord ton prénom.");
+    return;
   }
+  const list = loadProfiles();
+  const p = { id: 'p' + Date.now(), name, avatar: state.newProfile.avatar, age, stars: 0, countMax: 5, countStreak: 0 };
+  list.push(p);
+  saveProfiles(list);
+  state.newProfile = null;
+  selectProfile(p.id);
+}
+
+function selectProfile(id) {
+  const p = loadProfiles().find(x => x.id === id);
+  if (!p) return renderScreen('welcome');
+  state.profileId = p.id;
+  state.playerName = p.name;
+  state.age = p.age;
+  state.stars = p.stars || 0;
+  state.shuffledDecks = {};
+  state.skipSubjectPrompt = true;
+  renderScreen('subjectSelect');
+  setTimeout(() => speakText(`Bonjour ${p.name} ! Que veux-tu apprendre aujourd'hui ?`), 50);
+}
+
+function deleteProfile(id) {
+  const p = loadProfiles().find(x => x.id === id);
+  if (!p) return;
+  if (!window.confirm(`Supprimer le profil de ${p.name} et ses étoiles ?`)) return;
+  saveProfiles(loadProfiles().filter(x => x.id !== id));
+  renderScreen('welcome');
 }
 
 function renderAgeSelect() {
@@ -451,7 +564,8 @@ function selectAge(age) {
 }
 
 function renderSubjectSelect() {
-  setTimeout(() => speakText("Que veux-tu apprendre aujourd'hui ?"), 500);
+  if (state.skipSubjectPrompt) state.skipSubjectPrompt = false; // the "Bonjour" greeting already asks
+  else setTimeout(() => speakText("Que veux-tu apprendre aujourd'hui ?"), 500);
   
   let socialBtn = '';
   if (state.age === '9') {
@@ -616,36 +730,48 @@ function renderFallbackGame() {
 }
 
 // --- 5 Year Old Math (Counting) ---
+// Starts at 1-5. After 6 good first-try answers in a row it grows to 1-7, then 1-10.
 let math5CorrectAnswer = 0;
+let math5FirstTry = true;
 function game5Math() {
   const emojis = ['🍎', '🚗', '🐱', '🦋', '⭐', '🎈', '🍕', '⚽', '🧸', '🌸', '🚀', '🐶', '🐢', '🍉', '🐦', '🌻', '🍓', '🐸', '🎁', '🍪', '🐝'];
+  const prof = currentProfile();
+  const countMax = (prof && prof.countMax) || 5;
   let emoji, count, key;
   if (!state.shuffledDecks['math5']) state.shuffledDecks['math5'] = [];
+  let attempts = 0;
   do {
     emoji = emojis[Math.floor(Math.random() * emojis.length)];
-    count = Math.floor(Math.random() * 5) + 1; // 1 to 5
+    count = Math.floor(Math.random() * countMax) + 1;
     key = emoji + '-' + count;
-  } while (state.shuffledDecks['math5'].includes(key));
+    attempts++;
+  } while (state.shuffledDecks['math5'].includes(key) && attempts < 50);
   state.shuffledDecks['math5'].push(key);
   if (state.shuffledDecks['math5'].length >= 100) state.shuffledDecks['math5'] = [];
-  
+
   math5CorrectAnswer = count;
-  
+  math5FirstTry = true;
+
+  // Rows of 5 are much easier to count for little ones
   let visualItems = '';
-  for(let i=0; i<count; i++) visualItems += emoji;
-  
+  for (let i = 0; i < count; i++) {
+    visualItems += `<span>${emoji}</span>`;
+    if (i === 4 && count > 5) visualItems += '<br>';
+  }
+
   const question = `Combien y a-t-il de choses ici ?`;
   setTimeout(() => speakText("Combien y a-t-il d'objets ?"), 500);
 
+  const numbers = Array.from({ length: countMax }, (_, i) => i + 1);
   return `
     <div class="glass-card slide" id="gameCard">
       <div class="game-area">
         <div class="question-text" style="display:flex; align-items:center;">
           ${question} ${getAudioButtonHtml("Combien y a-t-il d'objets ?")}
         </div>
-        <div class="visual-items">${visualItems}</div>
+        <div class="visual-items" style="line-height:1.3;">${visualItems}</div>
         <div class="answers-grid">
-          ${[1, 2, 3, 4, 5].map(n => 
+          ${numbers.map(n =>
             `<button class="btn btn-primary answer-btn" onclick="checkMath5(this, ${n})">${n}</button>`
           ).join('')}
         </div>
@@ -659,8 +785,20 @@ window.checkMath5 = function(btn, answer) {
   if (answer === math5CorrectAnswer) {
     highlightAnswer(btn, true);
     handleCorrectAnswer();
-    setTimeout(() => renderScreen('game'), 2000);
+    const prof = currentProfile();
+    if (prof) {
+      let streak = math5FirstTry ? (prof.countStreak || 0) + 1 : 0;
+      let max = prof.countMax || 5;
+      if (streak >= 6 && max < 10) {
+        max = max < 7 ? 7 : 10;
+        streak = 0;
+        setTimeout(() => speakText(`Super ! Maintenant on compte jusqu'à ${max} !`), 900);
+      }
+      updateCurrentProfile({ countStreak: streak, countMax: max });
+    }
+    setTimeout(() => renderScreen('game'), 2200);
   } else {
+    math5FirstTry = false;
     highlightAnswer(btn, false);
     handleWrongAnswer();
     speakText("Oups ! Essaie encore.");
@@ -751,37 +889,54 @@ function game9Math() {
   let op, num1, num2, question;
   if (!state.shuffledDecks['math9']) state.shuffledDecks['math9'] = [];
 
+  let attempts = 0;
   do {
     op = operators[Math.floor(Math.random() * operators.length)];
     if (op === '+') {
-      num1 = Math.floor(Math.random() * 190) + 10;
-      num2 = Math.floor(Math.random() * 190) + 10;
+      // 3-digit additions, often with carrying (4e année)
+      num1 = Math.floor(Math.random() * 800) + 100;
+      num2 = Math.floor(Math.random() * 800) + 100;
       math9CorrectAnswer = num1 + num2;
     } else if (op === '-') {
-      num1 = Math.floor(Math.random() * 200) + 50;
-      num2 = Math.floor(Math.random() * num1); // Ensure positive result
+      // 3-digit subtractions, result always positive
+      num1 = Math.floor(Math.random() * 800) + 200;
+      num2 = Math.floor(Math.random() * (num1 - 100)) + 50;
       math9CorrectAnswer = num1 - num2;
     } else if (op === 'x') {
-      num1 = Math.floor(Math.random() * 10) + 2;
-      num2 = Math.floor(Math.random() * 10) + 2;
+      if (Math.random() < 0.7) {
+        // multiplication tables 2 to 10
+        num1 = Math.floor(Math.random() * 9) + 2;
+        num2 = Math.floor(Math.random() * 9) + 2;
+      } else {
+        // 2-digit x 1-digit
+        num1 = Math.floor(Math.random() * 38) + 12;
+        num2 = Math.floor(Math.random() * 8) + 2;
+      }
       math9CorrectAnswer = num1 * num2;
     } else if (op === '÷') {
-      num2 = Math.floor(Math.random() * 10) + 2;   // divisor, 2-11
-      math9CorrectAnswer = Math.floor(Math.random() * 10) + 2; // quotient, 2-11
-      num1 = num2 * math9CorrectAnswer;             // dividend, always divides evenly
+      num2 = Math.floor(Math.random() * 9) + 2;   // divisor, 2-10
+      math9CorrectAnswer = Math.floor(Math.random() * 9) + 2; // quotient, 2-10
+      num1 = num2 * math9CorrectAnswer;             // always divides evenly
     }
     question = `${num1} ${op} ${num2} = ?`;
-  } while (state.shuffledDecks['math9'].includes(question));
+    attempts++;
+  } while (state.shuffledDecks['math9'].includes(question) && attempts < 50);
   state.shuffledDecks['math9'].push(question);
   if (state.shuffledDecks['math9'].length >= 100) state.shuffledDecks['math9'] = [];
-  
-  // Generate options
-  let options = new Set();
-  options.add(math9CorrectAnswer);
-  while(options.size < 4) {
-    let wrong = math9CorrectAnswer + (Math.floor(Math.random() * 21) - 10);
-    if(wrong !== math9CorrectAnswer && wrong >= 0) options.add(wrong);
+
+  // Wrong answers that look like real mistakes (forgot a carry, neighbour in the
+  // times table...) so the right one can't be spotted just by its last digit.
+  const c = math9CorrectAnswer;
+  let candidates;
+  if (op === '+' || op === '-') candidates = [c + 10, c - 10, c + 100, c - 100, c + 1, c - 1, c + 20, c - 20];
+  else if (op === 'x') candidates = [c + num1, c - num1, c + num2, c - num2, c + 10, c - 10, c + 1, c - 1];
+  else candidates = [c + 1, c - 1, c + 2, c - 2, num2, c + 3];
+  candidates = candidates.filter(v => v > 0 && v !== c);
+  let options = new Set([c]);
+  while (options.size < 4 && candidates.length) {
+    options.add(candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0]);
   }
+  while (options.size < 4) options.add(c + options.size * 3);
   const shuffledOptions = Array.from(options).sort(() => Math.random() - 0.5);
 
   return `
@@ -1650,6 +1805,7 @@ function highlightAnswer(btn, isCorrect) {
 
 function handleCorrectAnswer() {
   state.stars += 1;
+  updateCurrentProfile({ stars: state.stars });
   speakText("Bravo !");
   playConfetti();
   const headerStars = document.querySelector('.score-display');
@@ -2365,9 +2521,9 @@ window.checkLogic9 = function(btn, answer) {
 // conjugations stay grammatically correct by construction) into a huge combinatorial
 // space instead of a handful of fixed sentences, so questions don't repeat for a
 // very long time.
-const FRENCH_SUB9_VERBS_SG = ['mange', 'chante', 'joue', 'regarde', 'écoute', 'marche', 'saute', 'dessine', 'danse', 'parle', 'aime', 'montre', 'trouve', 'ferme', 'cherche', 'arrive', 'pleure', 'brille', 'tombe'];
-const FRENCH_SUB9_VERBS_NOUS = ['mangeons', 'chantons', 'jouons', 'regardons', 'écoutons', 'marchons', 'sautons', 'dessinons', 'dansons', 'parlons', 'aimons', 'montrons', 'trouvons', 'fermons', 'cherchons', 'arrivons', 'pleurons', 'brillons', 'tombons'];
-const FRENCH_SUB9_VERBS_PL = ['mangent', 'chantent', 'jouent', 'regardent', 'écoutent', 'marchent', 'sautent', 'dessinent', 'dansent', 'parlent', 'aiment', 'montrent', 'trouvent', 'ferment', 'cherchent', 'arrivent', 'pleurent', 'brillent', 'tombent'];
+const FRENCH_SUB9_VERBS_SG = ['mange', 'chante', 'joue', 'marche', 'saute', 'dessine', 'danse', 'parle', 'court', 'dort', 'rit', 'nage', 'lit', 'travaille', 'arrive', 'tombe'];
+const FRENCH_SUB9_VERBS_NOUS = ['mangeons', 'chantons', 'jouons', 'marchons', 'sautons', 'dessinons', 'dansons', 'parlons', 'courons', 'dormons', 'rions', 'nageons', 'lisons', 'travaillons', 'arrivons', 'tombons'];
+const FRENCH_SUB9_VERBS_PL = ['mangent', 'chantent', 'jouent', 'marchent', 'sautent', 'dessinent', 'dansent', 'parlent', 'courent', 'dorment', 'rient', 'nagent', 'lisent', 'travaillent', 'arrivent', 'tombent'];
 const FRENCH_SUB9_PRONOUNS_SG = ['Il', 'Elle', 'Je'];
 const FRENCH_SUB9_NOUNS_SG = ['Le chat', 'Le chien', 'Mon frère', 'Ma sœur', 'Le garçon', 'La fille', 'Le lapin', 'La souris'];
 const FRENCH_SUB9_PRONOUNS_PL = ['Ils', 'Elles'];
@@ -2382,11 +2538,17 @@ const FRENCH_SUB9_ADJ_NOUN = [
   { phrase: 'Le grand arbre', adj: 'grand', noun: 'arbre' },
   { phrase: 'La belle maison', adj: 'belle', noun: 'maison' },
   { phrase: 'Le gentil chien', adj: 'gentil', noun: 'chien' },
-  { phrase: 'La rapide voiture', adj: 'rapide', noun: 'voiture' },
+  { phrase: 'La vieille voiture', adj: 'vieille', noun: 'voiture' },
   { phrase: 'Le nouveau robot', adj: 'nouveau', noun: 'robot' },
   { phrase: 'La longue rivière', adj: 'longue', noun: 'rivière' }
 ];
 const FRENCH_SUB9_TAILS = ['dans le jardin', 'très vite', 'chaque matin', 'avec ses amis', 'dans la classe', 'avec joie', 'silencieusement', 'tous les jours', 'près de la fenêtre', 'dans la cour', 'avec bonheur', 'doucement', 'dans la forêt', 'au parc', 'à la maison', 'sur le tapis', 'derrière la porte', 'sous un arbre'];
+
+// Nouns that appear in FRENCH_SUB9_TAILS / subjects: never use them as "wrong" options
+// on noun questions, otherwise two answers are correct.
+const FRENCH_SUB9_EXTRA_NOUNS = ['jardin', 'matin', 'amis', 'classe', 'joie', 'fenêtre', 'cour', 'bonheur', 'forêt', 'parc', 'maison', 'tapis', 'porte', 'arbre', 'frère', 'sœur', 'enfants', 'chats', 'oiseaux', 'élèves', 'cousins'];
+// Words that are pronouns, so they are never "wrong" on pronoun questions
+const FRENCH_SUB9_ALL_PRONOUNS = ['Il', 'Elle', 'Je', "J'", 'Nous', 'Ils', 'Elles'];
 
 function fsPick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function fsPickN(arr, n) {
@@ -2427,9 +2589,26 @@ function generateFrenchSub9(type) {
     }
   }
 
-  const sentence = `${subject} ${verb} ${tail}`;
-  const words = [...new Set(sentence.split(' '))].filter(w => w !== answer);
+  // "Je" + vowel → "J'" (J'arrive, not "Je arrive")
+  let sentence = `${subject} ${verb} ${tail}`;
+  if (subject === 'Je' && /^[aeiouéèêh]/i.test(verb)) {
+    sentence = `J'${verb} ${tail}`;
+    if (answer === 'Je') answer = "J'";
+  }
+  const isNounQ = question.includes('le nom');
+  const isPronounQ = question.includes('pronom');
+  const words = [...new Set(sentence.replace(/^J'/, "J' ").split(' '))].filter(w =>
+    w && w !== answer &&
+    !(isNounQ && FRENCH_SUB9_EXTRA_NOUNS.includes(w)) &&
+    !(isPronounQ && FRENCH_SUB9_ALL_PRONOUNS.includes(w)));
   const distractors = fsPickN(words, 3);
+  // Short sentences ("Il rit doucement.") don't have 3 other words: pad with
+  // little words that are never a noun, verb, pronoun or adjective.
+  const fillers = fsPickN(['avec', 'très', 'dans', 'sur', 'vite', 'et', 'souvent'], 7);
+  while (distractors.length < 3 && fillers.length) {
+    const f = fillers.pop();
+    if (f !== answer && !distractors.includes(f)) distractors.push(f);
+  }
   const options = [answer, ...distractors].sort(() => Math.random() - 0.5);
 
   return { text: sentence + '.', question, answer, options };
