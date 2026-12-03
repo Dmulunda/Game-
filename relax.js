@@ -28,16 +28,16 @@ let relaxEndTimeout = null;
 function getRelax() {
   const p = currentProfile();
   if (!p) return null; // no profile: no limit
-  return Object.assign({ msLeft: 0, progress: 0 }, p.relax || {});
+  return Object.assign({ msLeft: 0, progress: 0, unlimited: false }, p.relax || {});
 }
 function setRelax(r) { updateCurrentProfile({ relax: r }); }
-function relaxUnlocked() { const r = getRelax(); return !r || r.msLeft > 0; }
+function relaxUnlocked() { const r = getRelax(); return !r || r.unlimited || r.msLeft > 0; }
 function fmtClock(ms) { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 
 // Called on every correct answer (see handleCorrectAnswer)
 function relaxOnCorrectAnswer() {
   const r = getRelax();
-  if (!r || r.msLeft > 0) return;
+  if (!r || r.unlimited || r.msLeft > 0) return;
   r.progress = (r.progress || 0) + 1;
   if (r.progress >= RELAX_UNLOCK_CORRECT) {
     r.progress = 0;
@@ -52,6 +52,7 @@ function relaxOnCorrectAnswer() {
 function relaxBadgeText() {
   const r = getRelax();
   if (!r) return '';
+  if (r.unlimited) return '♾️';
   return r.msLeft > 0 ? fmtClock(r.msLeft) : `🔒${r.progress}/${RELAX_UNLOCK_CORRECT}`;
 }
 function updateRelaxBadge() {
@@ -70,7 +71,7 @@ function showRelaxToast(text) {
 
 function startRelaxTimer() {
   const r = getRelax();
-  if (!r || r.msLeft <= 0 || relaxTimerId) return;
+  if (!r || r.unlimited || r.msLeft <= 0 || relaxTimerId) return;
   relaxLastTick = Date.now();
   relaxWarned = r.msLeft <= 60000;
   relaxTimerId = setInterval(relaxTick, 1000);
@@ -84,7 +85,7 @@ function relaxTick() {
   relaxLastTick = now;
   if (document.hidden) return; // the break only counts while the game is on screen
   const r = getRelax();
-  if (!r) return stopRelaxTimer();
+  if (!r || r.unlimited) return stopRelaxTimer();
   r.msLeft = Math.max(0, r.msLeft - dt);
   setRelax(r);
   const clock = document.getElementById('relaxClock');
@@ -98,6 +99,7 @@ function relaxTick() {
 }
 
 function endRelax() {
+  if (relaxEndTimeout) clearTimeout(relaxEndTimeout);
   stopRelaxTimer();
   stopRelaxGames();
   const box = document.getElementById('relaxStage');
@@ -108,6 +110,7 @@ function endRelax() {
         <h2>La pause est finie !</h2>
         <p>Bravo, tu t'es bien reposé. On retourne apprendre !</p>
         <button class="btn btn-primary" onclick="leaveRelax()">📚 Retour aux études</button>
+        ${parentKeyButton()}
       </div>`;
   }
   speakText("La pause est finie ! On retourne apprendre.", true);
@@ -130,7 +133,7 @@ function openRelax() {
 
 function renderRelax() {
   const r = getRelax();
-  if (r && r.msLeft <= 0) {
+  if (r && !r.unlimited && r.msLeft <= 0) {
     const left = RELAX_UNLOCK_CORRECT - (r.progress || 0);
     const msg = `La pause se gagne en apprenant ! Encore ${left} bonne${left > 1 ? 's' : ''} réponse${left > 1 ? 's' : ''} pour gagner ${RELAX_MINUTES} minutes de pause.`;
     setTimeout(() => speakText(msg), 400);
@@ -143,6 +146,7 @@ function renderRelax() {
           <div class="read-bar" style="width:100%; max-width:360px; height:16px; border-radius:8px;"><div style="width:${Math.round((r.progress || 0) / RELAX_UNLOCK_CORRECT * 100)}%; border-radius:8px;"></div></div>
           <p style="font-weight:800;">⭐ ${r.progress || 0} / ${RELAX_UNLOCK_CORRECT}</p>
           <button class="btn btn-primary" onclick="leaveRelax()">📚 Aller apprendre</button>
+          ${parentKeyButton()}
         </div>
       </div>`;
   }
@@ -150,7 +154,10 @@ function renderRelax() {
   return `
     <div class="slide">
       <h2 style="display:flex; align-items:center; justify-content:center; gap:0.5rem; margin-bottom:0.25rem;">🧘 Zone de détente</h2>
-      ${r ? `<div id="relaxClock" class="relax-clock ${r.msLeft <= 60000 ? 'warn' : ''}">⏳ ${fmtClock(r.msLeft)}</div>` : ''}
+      <div class="relax-topline">
+        ${r ? (r.unlimited ? `<div class="relax-clock unlimited">♾️ Pause sans limite</div>` : `<div id="relaxClock" class="relax-clock ${r.msLeft <= 60000 ? 'warn' : ''}">⏳ ${fmtClock(r.msLeft)}</div>`) : ''}
+        ${parentKeyButton()}
+      </div>
       <div class="relax-tabs">
         ${RELAX_GAMES.map(g => `<button class="relax-tab ${state.relaxMode === g.id ? 'active' : ''}" onclick="switchRelaxMode('${g.id}')">${g.label}</button>`).join('')}
       </div>
@@ -582,80 +589,7 @@ function saveDraw() {
   showRelaxToast('💾 Dessin enregistré !');
 }
 
-// ---------------------------------------------------------------------
-// 🃏 Mémoire : retrouve les paires
-// ---------------------------------------------------------------------
-const MEMORY_EMOJIS = ['🐶', '🐱', '🐰', '🦊', '🐻', '🐼', '🐸', '🐵', '🦁', '🐯', '🐮', '🐷', '🐔', '🦉', '🐢', '🐬', '🍎', '🍌', '🍓', '🍉', '🚗', '🚀', '⚽', '🎈', '🌈', '⭐', '🌸', '🍁'];
-let memoryCards = [];
-let memoryOpen = [];
-let memoryMoves = 0;
-let memoryLock = false;
-let memoryTimers = [];
-
-function renderRelaxMemory() {
-  return `
-    <div style="text-align:center;">
-      ${relaxIntro('Retourne deux cartes. Trouve les images pareilles !')}
-      <div class="bubble-stats">🔄 Coups : <span id="memoryMoves">0</span> &nbsp; ✅ Paires : <span id="memoryPairs">0</span> / <span id="memoryTotal">0</span></div>
-      <div id="memoryGrid" class="memory-grid"></div>
-      <button class="btn btn-secondary" style="margin-top:1.25rem;" onclick="initMemory()">🔀 Nouvelle partie</button>
-    </div>`;
-}
-function initMemory() {
-  memoryTimers.forEach(clearTimeout); memoryTimers = [];
-  const pairs = state.age === '5' ? 6 : 8;
-  const pics = [...MEMORY_EMOJIS].sort(() => Math.random() - 0.5).slice(0, pairs);
-  memoryCards = [...pics, ...pics].sort(() => Math.random() - 0.5).map((e, i) => ({ id: i, e, found: false }));
-  memoryOpen = []; memoryMoves = 0; memoryLock = false;
-  const grid = document.getElementById('memoryGrid');
-  if (!grid) return;
-  grid.style.gridTemplateColumns = `repeat(4, 1fr)`;
-  grid.innerHTML = memoryCards.map(c => `
-    <button class="memory-card" id="mc${c.id}" onclick="flipMemory(${c.id})">
-      <span class="mc-inner"><span class="mc-front">❓</span><span class="mc-back">${c.e}</span></span>
-    </button>`).join('');
-  document.getElementById('memoryTotal').textContent = pairs;
-  updateMemoryStats();
-}
-function updateMemoryStats() {
-  const m = document.getElementById('memoryMoves'), p = document.getElementById('memoryPairs');
-  if (m) m.textContent = memoryMoves;
-  if (p) p.textContent = memoryCards.filter(c => c.found).length / 2;
-}
-function flipMemory(id) {
-  const card = memoryCards[id];
-  if (memoryLock || card.found || memoryOpen.includes(id)) return;
-  document.getElementById('mc' + id).classList.add('flipped');
-  playPopSound(500, 0.08);
-  memoryOpen.push(id);
-  if (memoryOpen.length < 2) return;
-  memoryMoves++;
-  const [a, b] = memoryOpen.map(i => memoryCards[i]);
-  if (a.e === b.e) {
-    a.found = b.found = true;
-    memoryOpen = [];
-    memoryTimers.push(setTimeout(() => {
-      [a, b].forEach(c => document.getElementById('mc' + c.id)?.classList.add('found'));
-      playPopSound(880, 0.2, 'triangle');
-    }, 250));
-    updateMemoryStats();
-    if (memoryCards.every(c => c.found)) {
-      memoryTimers.push(setTimeout(() => {
-        playWinJingle();
-        playConfetti();
-        speakText(`Bravo ! Tu as trouvé toutes les paires en ${memoryMoves} coups !`, true);
-        showRelaxToast(`🎉 Toutes les paires en ${memoryMoves} coups !`);
-      }, 600));
-    }
-  } else {
-    memoryLock = true;
-    updateMemoryStats();
-    memoryTimers.push(setTimeout(() => {
-      memoryOpen.forEach(i => document.getElementById('mc' + i)?.classList.remove('flipped'));
-      memoryOpen = []; memoryLock = false;
-    }, 900));
-  }
-}
+// 🃏 Mémoire : voir memoire.js (4 jeux de mémoire)
 
 // ---------------------------------------------------------------------
 // 🎹 Piano : jeu libre ou chanson guidée (do ré mi)
@@ -820,4 +754,103 @@ function tttCheckEnd() {
   ['kid', 'cpu', 'tie'].forEach(k => { const el = document.getElementById('ttt' + k[0].toUpperCase() + k.slice(1)); if (el) el.textContent = tttScore[k]; });
   tttTimers.push(setTimeout(() => { if (document.getElementById('tttGrid')) initTTT(); }, 2600));
   return true;
+}
+
+// ---------------------------------------------------------------------
+// 🔑 Clé parent : ouvrir la pause sans étudier, ou enlever la limite de temps.
+// Le parent crée son propre code (4 chiffres). Il est gardé seulement sur cet
+// appareil (jamais dans les fichiers du jeu, qui sont publics sur GitHub).
+// ---------------------------------------------------------------------
+const PARENT_CODE_KEY = 'educajeux_parent_code';
+let pkMode = 'verify'; // verify | create | confirm
+let pkEntry = '';
+let pkFirst = '';
+let pkFails = 0;
+let pkBlockedUntil = 0;
+
+function codeHash(code) { let h = 5381; for (const ch of 'educajeux:' + code) h = ((h << 5) + h + ch.charCodeAt(0)) | 0; return String(h >>> 0); }
+function parentKeyButton() { return `<button class="parent-key-btn" onclick="openParentKey()" title="Réservé aux parents">🔑 Parent</button>`; }
+function pkModal() {
+  let m = document.getElementById('pkModal');
+  if (!m) { m = document.createElement('div'); m.id = 'pkModal'; m.className = 'pk-overlay'; document.body.appendChild(m); }
+  return m;
+}
+function closePk() { const m = document.getElementById('pkModal'); if (m) m.remove(); pkEntry = ''; pkFirst = ''; }
+function openParentKey() {
+  pkEntry = ''; pkFirst = '';
+  pkMode = localStorage.getItem(PARENT_CODE_KEY) ? 'verify' : 'create';
+  showPkPad();
+}
+function showPkPad(msg) {
+  const titles = { verify: '🔑 Code parent', create: '🔑 Crée ton code parent', confirm: '🔑 Confirme le code' };
+  const hints = { verify: 'Réservé aux parents.', create: 'Choisis 4 chiffres que les enfants ne connaissent pas.', confirm: 'Tape le même code encore une fois.' };
+  pkModal().innerHTML = `
+    <div class="pk-box" id="pkBox">
+      <h3>${titles[pkMode]}</h3>
+      <p class="pk-msg">${msg || hints[pkMode]}</p>
+      <div class="pk-dots">${[0, 1, 2, 3].map(i => `<span class="${i < pkEntry.length ? 'on' : ''}"></span>`).join('')}</div>
+      <div class="pk-pad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button onclick="pkPress('${n}')">${n}</button>`).join('')}
+        <button onclick="closePk()" title="Fermer">✕</button><button onclick="pkPress('0')">0</button><button onclick="pkPress('back')" title="Effacer">⌫</button>
+      </div>
+    </div>`;
+}
+function pkPress(k) {
+  if (k === 'back') { pkEntry = pkEntry.slice(0, -1); return showPkPad(); }
+  if (pkEntry.length >= 4) return;
+  pkEntry += k;
+  showPkPad();
+  if (pkEntry.length === 4) setTimeout(pkSubmit, 150);
+}
+function pkSubmit() {
+  if (pkMode === 'create') { pkFirst = pkEntry; pkEntry = ''; pkMode = 'confirm'; return showPkPad(); }
+  if (pkMode === 'confirm') {
+    if (pkEntry === pkFirst) {
+      localStorage.setItem(PARENT_CODE_KEY, codeHash(pkEntry));
+      pkEntry = ''; pkFirst = '';
+      return showParentPanel('✅ Code enregistré ! Gardez-le secret.');
+    }
+    pkMode = 'create'; pkEntry = ''; pkFirst = '';
+    return showPkPad('Les deux codes ne sont pas pareils. Recommencez.');
+  }
+  if (Date.now() < pkBlockedUntil) { pkEntry = ''; return showPkPad('⏳ Trop d\'essais. Attendez 30 secondes.'); }
+  if (codeHash(pkEntry) === localStorage.getItem(PARENT_CODE_KEY)) { pkFails = 0; pkEntry = ''; return showParentPanel(); }
+  pkEntry = '';
+  pkFails++;
+  if (pkFails >= 3) { pkFails = 0; pkBlockedUntil = Date.now() + 30000; }
+  showPkPad('❌ Mauvais code');
+  const box = document.getElementById('pkBox'); if (box) { box.classList.add('wrong-shake'); setTimeout(() => box.classList.remove('wrong-shake'), 450); }
+}
+function showParentPanel(msg) {
+  const r = getRelax();
+  pkModal().innerHTML = `
+    <div class="pk-box">
+      <h3>👨‍👩‍👧 Mode parent</h3>
+      ${msg ? `<p class="pk-msg">${msg}</p>` : ''}
+      ${r ? `
+        <p>Pour <b>${escapeHtml(state.playerName || '')}</b> :</p>
+        <button class="btn btn-primary pk-act" onclick="parentGiveBreak()">⏩ Ouvrir ${RELAX_MINUTES} minutes de pause maintenant</button>
+        <button class="btn btn-primary pk-act" onclick="parentToggleUnlimited()">${r.unlimited ? `⏱️ Remettre la limite de ${RELAX_MINUTES} minutes` : '♾️ Pause sans limite de temps'}</button>
+        <p class="pk-note">${r.unlimited ? 'En ce moment : pause sans limite, pas besoin d\'étudier.' : `En ce moment : ${r.msLeft > 0 ? fmtClock(r.msLeft) + ' de pause restantes' : `pause fermée (${r.progress || 0}/${RELAX_UNLOCK_CORRECT} bonnes réponses)`}.`}</p>`
+      : '<p>Choisissez d\'abord un joueur.</p>'}
+      <button class="btn btn-secondary pk-act" onclick="pkMode='create'; pkEntry=''; pkFirst=''; showPkPad('Choisissez un nouveau code.')">🔁 Changer le code</button>
+      <button class="btn btn-secondary pk-act" onclick="closePk()">Fermer</button>
+    </div>`;
+}
+function parentGiveBreak() {
+  const r = getRelax(); if (!r) return;
+  r.msLeft = RELAX_MINUTES * 60000; r.progress = 0;
+  setRelax(r);
+  closePk();
+  showRelaxToast(`🔑 Pause de ${RELAX_MINUTES} minutes ouverte`);
+  if (state.currentScreen === 'relax') { stopRelaxTimer(); renderScreen('relax'); } else openRelax();
+}
+function parentToggleUnlimited() {
+  const r = getRelax(); if (!r) return;
+  r.unlimited = !r.unlimited;
+  setRelax(r);
+  closePk();
+  stopRelaxTimer();
+  showRelaxToast(r.unlimited ? '♾️ Pause sans limite activée' : `⏱️ Limite de ${RELAX_MINUTES} minutes remise`);
+  if (state.currentScreen === 'relax') renderScreen('relax'); else updateRelaxBadge();
 }
